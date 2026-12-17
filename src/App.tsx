@@ -4,7 +4,7 @@ import Owner from '@/components/Owner';
 import Splash from '@/components/Splash';
 import AltMenu from '@/components/AltMenu';
 import type { Menu } from '@/lib/types';
-import { decodeMenu, loadMenu, saveMenu } from '@/lib/store';
+import { decodeMenu, getCloudUpdatedAt, loadMenu, loadMenuFromCloud, loadMenuUpdatedAt, markCloudHydrated, saveMenu } from '@/lib/store';
 
 const useHash = () => {
   const [h, setH] = useState(window.location.hash);
@@ -32,6 +32,23 @@ export default function App() {
   const [menu, setMenu] = useState<Menu>(loadMenu);
   const [intro, setIntro] = useState<'splash' | 'app' | 'alt'>('splash');
   useEffect(() => saveMenu(menu), [menu]);
+
+  // Ao abrir, tenta carregar o menu da nuvem (Supabase). Se vier um menu
+  // válido e mais novo que o local, usa ele. O local não é apagado: se o
+  // local for mais novo (ex.: edição feita sem internet), ele fica e sobe
+  // para a nuvem no próximo save.
+  useEffect(() => {
+    let alive = true;
+    loadMenuFromCloud()
+      .then((cloud) => {
+        if (!alive || !cloud) return;
+        if (getCloudUpdatedAt() >= loadMenuUpdatedAt()) setMenu(cloud);
+      })
+      .finally(() => markCloudHydrated());
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Tela inicial ao abrir o app: COMEÇAR (quem enxerga) ou dois toques (menu alternativo)
   const isRoot = hash === '' || hash === '#' || hash === '#/';

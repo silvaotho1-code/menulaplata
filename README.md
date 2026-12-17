@@ -15,9 +15,28 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
 - **Link compartilhável** — o cardápio inteiro vai dentro da URL (`#/c/...`),
   sem precisar de banco de dados.
 
-Os dados ficam salvos no aparelho (localStorage). O pacote
-`@supabase/supabase-js` está instalado, mas ainda não é usado — se um dia
-quiser sincronizar entre aparelhos, é só ligar o Supabase.
+Os dados ficam salvos no aparelho (localStorage). Com o Supabase ligado
+(abaixo), o cardápio também fica salvo na nuvem: o dono edita no notebook
+e o cliente vê atualizado no celular, e o QR Code passa a ser só o endereço
+do site.
+
+## Supabase (menu na nuvem — recomendado)
+
+1. Crie um projeto no Supabase (grátis).
+2. Supabase → **SQL Editor** → New query → cole o arquivo
+   `supabase/schema.sql` → **Run**. Isso cria a tabela `menus`.
+3. Supabase → **Settings** → **API** → copie a **Project URL** e a chave
+   **anon public**.
+4. Cloudflare Pages → seu projeto → **Settings** → **Environment
+   variables** → adicione as duas:
+   - `VITE_SUPABASE_URL` = a Project URL
+   - `VITE_SUPABASE_ANON_KEY` = a chave anon public
+5. Cloudflare → **Deployments** → **Retry deployment** (ou faça um novo
+   commit no GitHub, que o deploy acontece sozinho).
+
+Sem essas variáveis o app continua funcionando só no aparelho (Modo local).
+Para testar no computador, copie `.env.example` para `.env` e preencha —
+nunca suba o `.env` no GitHub.
 
 ## Como rodar no computador
 

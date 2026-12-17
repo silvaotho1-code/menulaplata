@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Plus, Trash2, Download, Printer, Copy, Eye, ListChecks, Palette, QrCode, Check } from 'lucide-react';
 import type { Category, Menu, Theme } from '@/lib/types';
-import { encodeMenu, loadBase, saveBase, uid } from '@/lib/store';
+import { encodeMenu, getCloudStatus, loadBase, saveBase, uid } from '@/lib/store';
+import { supabaseConfigured } from '@/lib/supabase';
 
 const PRESETS: { name: string; theme: Theme }[] = [
   { name: 'Brasa', theme: { bg: '#120c09', card: '#1e1410', accent: '#e8541e', text: '#f6ebe0' } },
@@ -17,6 +18,12 @@ const field = 'w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 tex
 
 export default function Owner({ menu, setMenu }: { menu: Menu; setMenu: (m: Menu) => void }) {
   const [tab, setTab] = useState<Tab>('menu');
+  const [cloud, setCloud] = useState(getCloudStatus());
+  useEffect(() => {
+    const f = () => setCloud(getCloudStatus());
+    window.addEventListener('cardapio-cloud', f);
+    return () => window.removeEventListener('cardapio-cloud', f);
+  }, []);
   const upd = (patch: Partial<Menu>) => setMenu({ ...menu, ...patch });
   const setCat = (id: string, fn: (c: Category) => Category) =>
     upd({ categories: menu.categories.map((c) => (c.id === id ? fn(c) : c)) });
@@ -30,6 +37,15 @@ export default function Owner({ menu, setMenu }: { menu: Menu; setMenu: (m: Menu
           <div>
             <h1 className="font-display text-4xl tracking-wide text-orange-500">Cardápio Falado</h1>
             <p className="text-sm text-stone-400">Monte o cardápio, escolha as cores e imprima o QR Code.</p>
+            <p className="mt-1">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold ${cloud === 'ok' ? 'bg-green-500/15 text-green-400' : 'bg-white/5 text-stone-400'}`}
+                title={cloud === 'ok' ? 'Cardápio salvo na nuvem (Supabase).' : supabaseConfigured ? 'Não consegui falar com a nuvem — confira as variáveis do Supabase.' : 'Sem Supabase configurado: o cardápio fica só neste aparelho.'}
+              >
+                <span className={`h-2 w-2 rounded-full ${cloud === 'ok' ? 'bg-green-400' : 'bg-stone-500'}`} />
+                {cloud === 'ok' ? 'Online (Supabase)' : 'Modo local'}
+              </span>
+            </p>
           </div>
           <a href="#/preview" className="flex items-center gap-2 rounded-full border border-orange-500/60 px-4 py-2 text-sm font-semibold text-orange-400">
             <Eye size={16} /> Ver como cliente
@@ -146,9 +162,22 @@ function QrTab({ menu }: { menu: Menu }) {
 
   useEffect(() => {
     let alive = true;
+    const root = base.replace(/#.*$/, '');
+    // Com Supabase, o QR Code é só o endereço do site: o app carrega o
+    // menu da nuvem sozinho quando o cliente abre.
+    if (supabaseConfigured) {
+      (async () => {
+        try {
+          const data = await QRCode.toDataURL(root, { width: 900, margin: 2, errorCorrectionLevel: 'L' });
+          if (alive) { setUrl(root); setImg(data); setErr(''); }
+        } catch {
+          if (alive) { setUrl(root); setImg(''); setErr('Não foi possível gerar o QR Code.'); }
+        }
+      })();
+      return () => { alive = false; };
+    }
     (async () => {
       const code = await encodeMenu(menu);
-      const root = base.replace(/#.*$/, '');
       // QR leve: se o cardápio for grande, usa o link curto (cardápio gravado no app)
       const link = code.length > 700 ? root + '#/c/padrao' : root + '#/c/' + code;
       try {
@@ -187,7 +216,11 @@ function QrTab({ menu }: { menu: Menu }) {
         <button disabled={!img} onClick={() => window.print()} className="flex items-center gap-2 rounded-lg bg-white/10 px-4 py-2.5 font-semibold disabled:opacity-40"><Printer size={16} /> Imprimir</button>
         <button onClick={copy} className="flex items-center gap-2 rounded-lg bg-white/10 px-4 py-2.5 font-semibold">{copied ? <Check size={16} /> : <Copy size={16} />} {copied ? 'Copiado' : 'Copiar link'}</button>
       </div>
-      <p className="text-xs text-stone-500">O cardápio vai dentro do próprio link, então o cliente vê exatamente o que está salvo aqui. Alterou algo? Baixe o QR Code de novo.</p>
+      <p className="text-xs text-stone-500">
+        {supabaseConfigured
+          ? 'O cardápio fica salvo na nuvem (Supabase). Alterou algo? O cliente já vê atualizado — não precisa baixar o QR Code de novo.'
+          : 'O cardápio vai dentro do próprio link, então o cliente vê exatamente o que está salvo aqui. Alterou algo? Baixe o QR Code de novo.'}
+      </p>
       <style>{`@media print { body * { visibility: hidden } #qr-print, #qr-print * { visibility: visible } #qr-print { position: fixed; inset: 0; margin: auto; height: fit-content } }`}</style>
     </div>
   );

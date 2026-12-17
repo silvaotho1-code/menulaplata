@@ -1,8 +1,42 @@
 import type { Menu } from './types';
 import { defaultMenu } from '@/data/defaultMenu';
+import { supabase, supabaseConfigured } from './supabase';
 
 const KEY = 'cardapio-falado:menu:v2';
+const KEY_TS = 'cardapio-falado:menu:v2:ts'; // quando o menu local foi salvo (ms)
 const BASE_KEY = 'cardapio-falado:base-url';
+
+/** Identificador do cardápio na tabela `menus` do Supabase. */
+export const MENU_SLUG = 'la-plata';
+
+/* ---------- Status da nuvem (para o selo "Online / Modo local") ---------- */
+
+export type CloudStatus = 'off' | 'ok' | 'error';
+let cloudStatus: CloudStatus = 'off';
+let cloudUpdatedAt = 0; // quando o menu da nuvem foi atualizado (ms)
+
+export function getCloudStatus(): CloudStatus {
+  return cloudStatus;
+}
+export function getCloudUpdatedAt(): number {
+  return cloudUpdatedAt;
+}
+function setCloudStatus(s: CloudStatus) {
+  cloudStatus = s;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('cardapio-cloud'));
+  }
+}
+
+/**
+ * O App só pode salvar na nuvem depois de tentar carregar o menu dela.
+ * Sem isso, o primeiro save (na abertura) apagaria o menu da nuvem com o
+ * menu local, antes mesmo de ler o que estava lá.
+ */
+let cloudHydrated = false;
+export function markCloudHydrated() {
+  cloudHydrated = true;
+}
 
 export const uid = () => Math.random().toString(36).slice(2, 9);
 
@@ -13,8 +47,63 @@ export function loadMenu(): Menu {
   } catch { /* ignora */ }
   return defaultMenu;
 }
+/** Quando o menu local foi salvo pela última vez (0 = nunca). */
+export function loadMenuUpdatedAt(): number {
+  try {
+    return Number(localStorage.getItem(KEY_TS) || 0) || 0;
+  } catch {
+    return 0;
+  }
+}
 export function saveMenu(m: Menu) {
-  try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* ignora */ }
+  // O save local nunca pode falhar por causa da nuvem.
+  try {
+    localStorage.setItem(KEY, JSON.stringify(m));
+    localStorage.setItem(KEY_TS, String(Date.now()));
+  } catch { /* ignora */ }
+  if (!supabaseConfigured || !supabase || !cloudHydrated) return;
+  const client = supabase;
+  client
+    .from('menus')
+    .upsert(
+      { slug: MENU_SLUG, data: m, updated_at: new Date().toISOString() },
+      { onConflict: 'slug' },
+    )
+    .abortSignal(AbortSignal.timeout(8000)) // rede morta não pode travar o app
+    // .then do PostgREST devolve PromiseLike (sem .catch): o erro vai no 2º argumento.
+    .then(
+      ({ error }) => setCloudStatus(error ? 'error' : 'ok'),
+      () => setCloudStatus('error'),
+    );
+}
+
+/** Busca o menu da nuvem (slug 'la-plata') ou null quando não há / falha. */
+export async function loadMenuFromCloud(): Promise<Menu | null> {
+  if (!supabaseConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from('menus')
+      .select('data, updated_at')
+      .eq('slug', MENU_SLUG)
+      .abortSignal(AbortSignal.timeout(8000)) // rede morta não pode travar a abertura
+      .maybeSingle();
+    if (error || !data) {
+      setCloudStatus('error');
+      return null;
+    }
+    const row = data as { data: unknown; updated_at: string };
+    const m = row.data as Menu;
+    if (!m || typeof m !== 'object' || !Array.isArray(m.categories)) {
+      setCloudStatus('error');
+      return null;
+    }
+    cloudUpdatedAt = Date.parse(row.updated_at) || 0;
+    setCloudStatus('ok');
+    return m;
+  } catch {
+    setCloudStatus('error');
+    return null;
+  }
 }
 export const loadBase = () => {
   try { return localStorage.getItem(BASE_KEY) || ''; } catch { return ''; }
