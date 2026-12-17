@@ -35,8 +35,10 @@ export function utter(text: string) {
   u.lang = 'pt-BR';
   u.rate = 0.95;
   // A voz do app mais baixa: o microfone ouve o cliente com a voz normal,
-  // sem ele ter que gritar por cima da voz do app (e menos eco).
-  u.volume = 0.7;
+  // sem ele ter que gritar por cima da voz do app (e menos eco). Em 0.7 o
+  // "pular" no meio da fala não funcionava — o microfone ouvia a voz do
+  // app (alto-falante do lado do microfone) e não a voz do cliente.
+  u.volume = 0.5;
   const v = pickVoice();
   if (v) u.voice = v;
   return u;

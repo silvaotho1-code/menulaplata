@@ -96,6 +96,12 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     const safety = window.setTimeout(finish, Math.min(30000, 5000 + text.length * 160));
     u.onend = finish;
     u.onerror = finish;
+    // O app está falando de verdade só quando a fala começa: sem isso, o
+    // cancel() da fala anterior marcava "não está falando" e o filtro de
+    // eco deixava passar tudo (inclusive a voz do próprio app).
+    u.onstart = () => {
+      if (seq === speakSeq.current) speakingRef.current = true;
+    };
     // O Chrome engole a fala nova se ela começar no mesmo instante do
     // cancel() (é o que quebrava o "Pula" no meio da leitura): espera um
     // pouco antes de falar.

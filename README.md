@@ -41,7 +41,11 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   mesmo no meio do prato (o filtro de eco não confunde o "parar" do
   cliente com o "Para 2 pessoas" da voz do app), e o microfone é religado
   sozinho a cada 1,5 s mesmo enquanto o app está falando, para o cliente
-  conseguir interromper no meio de um prato longo. A fala do guia é curta: sem
+  conseguir interromper no meio de um prato longo. A voz do app é baixa
+  (volume 0.5) para o microfone ouvir o cliente por cima da voz do app —
+  o "Pular" no meio da fala não funcionava porque o microfone ouvia a voz
+  do app (alto-falante do lado do microfone) e não a voz do cliente; deixe
+  o volume de mídia do celular no meio, não no máximo. A fala do guia é curta: sem
   "Para", sem "reais" e sem "Tempo de preparo" — ex.: "Ancho. Contra filé
   com gordura entremeada. Duas pessoas, 400 gramas, 135. Quatro pessoas,
   650 gramas, 175. Tempo 30 minutos." ("Pronta na hora" continua quando o
