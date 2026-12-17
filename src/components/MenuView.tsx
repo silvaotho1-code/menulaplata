@@ -1,7 +1,9 @@
-import { Volume2, VolumeX, Square } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Volume2, VolumeX, Square, Settings } from 'lucide-react';
 import type { Menu } from '@/lib/types';
 import { brl } from '@/lib/store';
 import { itemSpeech, speechSupported, useSpeech } from '@/lib/speech';
+import VoiceGuide from '@/components/VoiceGuide';
 
 const img = (n: string) => `${import.meta.env.BASE_URL}img/${n}.jpg`;
 
@@ -9,6 +11,13 @@ export default function MenuView({ menu }: { menu: Menu }) {
   const { playing, toggle, stop } = useSpeech();
   const t = menu.theme;
   const ok = speechSupported();
+  const [readingId, setReadingId] = useState<string | null>(null);
+
+  // Quando o guia de voz lê um prato, rola a tela até ele e destaca o cartão.
+  useEffect(() => {
+    if (!readingId) return;
+    document.getElementById(`item-${readingId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [readingId]);
 
   return (
     <div
@@ -25,6 +34,13 @@ export default function MenuView({ menu }: { menu: Menu }) {
         <p className="mt-5 text-sm opacity-70">
           {ok ? 'Toque no alto-falante ao lado de cada prato para ouvir a descrição.' : 'Seu navegador não suporta narração em voz.'}
         </p>
+        <a
+          href="#/dono"
+          className="mt-6 inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold opacity-80"
+          style={{ borderColor: t.accent + '88', color: t.text }}
+        >
+          <Settings size={16} /> Administrador
+        </a>
       </header>
 
       <nav
@@ -61,11 +77,13 @@ export default function MenuView({ menu }: { menu: Menu }) {
             <ul className="mt-3 space-y-3">
               {c.items.map((i) => {
                 const on = playing === i.id;
+                const reading = readingId === i.id;
                 return (
                   <li
                     key={i.id}
+                    id={`item-${i.id}`}
                     className="flex items-start gap-3 rounded-2xl p-4"
-                    style={{ background: t.card, border: `1px solid ${on ? t.accent : t.accent + '22'}` }}
+                    style={{ background: t.card, border: `2px solid ${reading ? t.accent : on ? t.accent : t.accent + '22'}` }}
                   >
                     <div className="min-w-0 flex-1">
                       <h3 className="text-lg font-bold leading-snug">
@@ -109,6 +127,9 @@ export default function MenuView({ menu }: { menu: Menu }) {
           <Square size={16} fill="currentColor" /> Parar narração
         </button>
       )}
+
+      {/* Guia de voz para o cliente cego: fala sozinho e ouve "sim", "comida", "bebida", "pula". */}
+      <VoiceGuide menu={menu} onReadingItem={setReadingId} />
     </div>
   );
 }

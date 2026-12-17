@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Mic, MicOff, Volume2 } from 'lucide-react';
+import type { Menu } from '@/lib/types';
+import { speechSupported, utter } from '@/lib/speech';
+import {
+  advance,
+  decide,
+  guideList,
+  initialStep,
+  type GuideStep,
+} from '@/lib/voiceGuide';
+
+type SR = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: { results: { length: number; [i: number]: { [j: number]: { transcript: string } } }; resultIndex: number }) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
+
+function createRecognition(): SR | null {
+  const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
+  const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+  if (!Ctor) return null;
+  const r = new Ctor();
+  r.lang = 'pt-BR';
+  r.continuous = true;
+  r.interimResults = false;
+  return r;
+}
+
+const GAP_MS = 900; // respiro entre um prato e o próximo (a leitura não para)
+
+/** Guia de voz do cliente: ouve "Começar" e depois fala o cardápio sozinho. */
+export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onReadingItem?: (id: string | null) => void }) {
+  const [active, setActive] = useState(false);
+  const [status, setStatus] = useState('Guia de voz desligado.');
+  const [heard, setHeard] = useState('');
+  const [noMic, setNoMic] = useState(false);
+  const [micDenied, setMicDenied] = useState(false);
+  const [step, setStep] = useState<GuideStep>(initialStep);
+
+  const stepRef = useRef<GuideStep>(initialStep);
+  const activeRef = useRef(false);
+  const srRef = useRef<SR | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const startedRef = useRef(false);
+
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const speak = useCallback((text: string, onDone?: () => void) => {
+    if (!speechSupported() || !text) {
+      onDone?.();
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const u = utter(text);
+    u.onend = () => onDone?.();
+    u.onerror = () => onDone?.();
+    window.speechSynthesis.speak(u);
+  }, []);
+
+  const startListening = useCallback(() => {
+    const sr = srRef.current;
+    if (!sr) return;
+    try {
+      sr.start();
+    } catch {
+      // já estava ouvindo
+    }
+  }, []);
+
+  // Aplica o resultado da decisão: atualiza o passo, fala e (re)arma o microfone.
+  const apply = useCallback(
+    (res: { say: string; step: GuideStep; listen: boolean }) => {
+      stepRef.current = res.step;
+      setStep(res.step);
+      clearTimer();
+      if (!activeRef.current) return;
+      // avisa a tela qual prato está sendo lido (destaque para quem enxerga)
+      if (res.step.phase === 'reading' && res.step.list) {
+        const items = guideList(menu, res.step.list);
+        onReadingItem?.(items[res.step.index]?.item.id ?? null);
+      } else {
+        onReadingItem?.(null);
+      }
+      if (!res.say) {
+        if (res.listen) startListening();
+        return;
+      }
+      setStatus(`Falando: ${res.say}`);
+      speak(res.say, () => {
+        if (!activeRef.current) return;
+        if (res.step.phase === 'reading') {
+          // terminou de falar o item: só um respiro e já lê o próximo
+          // (ou repete o mesmo, se o cliente disse "para" ou "volta")
+          timerRef.current = window.setTimeout(() => {
+            if (!activeRef.current) return;
+            apply(advance(menu, stepRef.current));
+          }, GAP_MS);
+        }
+        if (res.listen) startListening();
+      });
+    },
+    [menu, onReadingItem, speak, startListening],
+  );
+
+  const feed = useCallback(
+    (text: string) => {
+      setHeard(text);
+      clearTimer();
+      apply(decide(menu, stepRef.current, text));
+    },
+    [apply, menu],
+  );
+
+  const stopAll = useCallback(() => {
+    activeRef.current = false;
+    setActive(false);
+    clearTimer();
+    onReadingItem?.(null);
+    if (srRef.current) {
+      try {
+        srRef.current.abort();
+      } catch {
+        /* já parado */
+      }
+    }
+    if (speechSupported()) window.speechSynthesis.cancel();
+    setStatus('Guia de voz desligado.');
+  }, [onReadingItem]);
+
+  const start = useCallback(() => {
+    if (activeRef.current) return;
+    activeRef.current = true;
+    setActive(true);
+    setMicDenied(false);
+    stepRef.current = initialStep;
+    setStep(initialStep);
+    const sr = createRecognition();
+    if (!sr) {
+      setNoMic(true);
+      setStatus('Este aparelho não entende voz. Toque em "Começar" abaixo.');
+    } else {
+      setNoMic(false);
+      srRef.current = sr;
+      sr.onresult = (e) => {
+        const r = e.results[e.results.length - 1];
+        const text = r[0]?.transcript || '';
+        if (text.trim()) feed(text.trim());
+      };
+      sr.onend = () => {
+        if (activeRef.current) startListening();
+      };
+      sr.onerror = (e) => {
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          setMicDenied(true);
+          setStatus('O microfone não foi permitido. Toque em "Permitir" no navegador e depois no microfone aqui.');
+          stopAll();
+        }
+      };
+      startListening();
+    }
+    // Não fala nada ainda: espera o cliente dizer "Começar".
+    setStatus('Diga "Começar" para ouvir o cardápio.');
+  }, [feed, startListening, stopAll]);
+
+  // Liga o microfone sozinho quando a tela do cliente abre (o QR já caiu direto aqui).
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    const t = window.setTimeout(() => start(), 800);
+    return () => window.clearTimeout(t);
+  }, [start]);
+
+  useEffect(
+    () => () => {
+      activeRef.current = false;
+      clearTimer();
+      if (srRef.current) {
+        try {
+          srRef.current.abort();
+        } catch {
+          /* já parado */
+        }
+      }
+      if (speechSupported()) window.speechSynthesis.cancel();
+    },
+    [],
+  );
+
+  const t = menu.theme;
+  const tap = (text: string) => {
+    if (!activeRef.current) start();
+    feed(text);
+  };
+
+  // Prato que está sendo lido agora (para mostrar em letras grandes).
+  const currentItem =
+    step.phase === 'reading' && step.list ? guideList(menu, step.list)[step.index] : null;
+
+  return (
+    <div
+      className="fixed bottom-4 left-1/2 z-30 w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 rounded-3xl p-4 shadow-2xl"
+      style={{ background: t.card, border: `2px solid ${t.accent}`, color: t.text }}
+      role="region"
+      aria-label="Guia de voz do cardápio"
+    >
+      <div className="flex items-center gap-3">
+        <button
+          onClick={() => (active ? stopAll() : start())}
+          aria-label={active ? 'Desligar guia de voz' : 'Ligar guia de voz'}
+          aria-pressed={active}
+          className="grid h-16 w-16 shrink-0 place-items-center rounded-full text-white"
+          style={{ background: active ? t.accent : '#555' }}
+        >
+          {active ? <Mic size={30} /> : <MicOff size={30} />}
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-2 font-bold">
+            <Volume2 size={18} style={{ color: t.accent }} />
+            Guia de voz {active ? 'ligado' : 'desligado'}
+          </p>
+          <p className="mt-0.5 text-sm leading-snug opacity-80" aria-live="polite">
+            {status}
+          </p>
+          {heard && active && <p className="mt-0.5 text-sm opacity-60">Você disse: “{heard}”</p>}
+        </div>
+      </div>
+
+      {currentItem && (
+        <p className="mt-3 rounded-xl px-3 py-2 text-center text-xl font-bold" style={{ background: t.accent, color: '#fff' }}>
+          {currentItem.item.name}
+        </p>
+      )}
+
+      {active && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {step.phase === 'waiting' && (
+            <button onClick={() => tap('começar')} className="rounded-full px-6 py-3 text-lg font-bold text-white" style={{ background: t.accent }}>Começar</button>
+          )}
+          {step.phase === 'welcome' && (
+            <>
+              <button onClick={() => tap('sim')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Sim, pode falar</button>
+              <button onClick={() => tap('não')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Não, obrigado</button>
+            </>
+          )}
+          {step.phase === 'choice' && (
+            <>
+              <button onClick={() => tap('comida')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Comida</button>
+              <button onClick={() => tap('bebida')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Bebida</button>
+            </>
+          )}
+          {step.phase === 'reading' && (
+            <>
+              <button onClick={() => tap('quero')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Quero esse</button>
+              <button onClick={() => tap('pula')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Pular</button>
+              <button onClick={() => tap('volta')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Voltar</button>
+              <button onClick={() => tap('para')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Parar aqui</button>
+              <button onClick={() => tap('repete')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Repetir</button>
+            </>
+          )}
+          {step.phase === 'afterList' && (
+            <>
+              <button onClick={() => tap('sim')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Sim</button>
+              <button onClick={() => tap('não')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Não</button>
+            </>
+          )}
+          {step.phase === 'idle' && (
+            <button onClick={() => tap('me fale o cardápio')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Ouvir o cardápio</button>
+          )}
+        </div>
+      )}
+
+      {(noMic || micDenied) && active && (
+        <p className="mt-3 text-sm leading-snug opacity-80">
+          {noMic
+            ? 'Este aparelho não entende voz (use o Chrome no Android). Os botões acima funcionam do mesmo jeito.'
+            : 'O microfone não foi permitido. Permita o microfone no navegador e toque no microfone aqui para tentar de novo.'}
+        </p>
+      )}
+    </div>
+  );
+}

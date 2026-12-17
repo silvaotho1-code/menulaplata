@@ -1,4 +1,4 @@
-export type Item = { id: string; name: string; desc: string; price: number; price2?: number; code?: string; code2?: string };
+export type Item = { id: string; name: string; desc: string; price: number; price2?: number; code?: string; code2?: string; prepTime?: number };
 export type Category = {
   id: string; name: string; img?: string;
   labels?: [string, string]; // nomes das 2 colunas de preço (ex.: "2 pessoas, 400g")

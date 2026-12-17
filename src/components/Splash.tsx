@@ -46,6 +46,14 @@ export default function Splash({ menu, onStart, onAlt }: { menu: Menu; onStart: 
       >
         COMEÇAR
       </button>
+      <a
+        href="#/dono"
+        onClick={(e) => e.stopPropagation()}
+        className="flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold opacity-80"
+        style={{ borderColor: t.accent + '88', color: t.text }}
+      >
+        Administrador
+      </a>
     </div>
   );
 }

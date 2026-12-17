@@ -10,8 +10,26 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
 - **Cardápio (MenuView)** — pratos com foto, preço e narração falada
   (Web Speech API, sem custo).
 - **Menu alternativo (AltMenu)** — versão simples, com botões grandes.
+- **Guia de voz (VoiceGuide)** — para o cliente cego: o QR Code abre direto
+  na tela do cliente (`#/cliente`, sem tela de abertura). O app fica ouvindo;
+  o cliente fala **"Começar"** e o app diz **"Seja bem-vindo ao La Plata.
+  Posso falar o cardápio?"**. "Sim" → "Comida ou bebida?" → lê os pratos um atrás do outro,
+  sem parar (nome, valor e tempo de preparo). Comandos: **"pula"** (próximo),
+  **"volta"** (volta um prato e fica repetindo só ele), **"para"** (fica
+  repetindo o prato atual, sem ir para frente), **"repete"**, **"quero"**
+  (escolheu o prato → pergunta "Posso falar Bebida?" e continua igual com
+  as bebidas). No fim de uma lista, pergunta se quer ouvir a outra. Tudo que
+  o app fala também tem botão grande na tela (para o cliente que enxerga
+  usar): Começar, Sim, Não, Comida, Bebida, Quero esse, Pular, Voltar, Parar
+  aqui, Repetir. O prato que está sendo lido aparece em destaque na tela e a
+  tela rola até ele. Funciona no Chrome no Android (microfone precisa ser
+  permitido na primeira vez). O tempo de preparo de cada item é editável no
+  painel do dono (0 = pronta na hora).
 - **Painel do dono (Owner)** — editar pratos, preços e categorias, e gerar
-  **QR Code** com o link do cardápio para colocar nas mesas.
+  **QR Code** com o link do cardápio para colocar nas mesas. O botão
+  **Administrador** aparece ao abrir o app (na tela inicial e no topo do
+  cardápio) e abre o painel: lá o dono cadastra, edita, exclui e adiciona
+  produtos, muda o tempo de preparo e gera o QR Code.
 - **Link compartilhável** — o cardápio inteiro vai dentro da URL (`#/c/...`),
   sem precisar de banco de dados.
 

@@ -18,11 +18,10 @@ const useHash = () => {
 
 function SharedMenu({ code }: { code: string }) {
   const [menu, setMenu] = useState<Menu | null | undefined>(undefined);
-  const [mode, setMode] = useState<'splash' | 'menu' | 'alt'>('splash');
+  const [mode, setMode] = useState<'menu' | 'alt'>('menu');
   useEffect(() => { decodeMenu(code).then(setMenu); }, [code]);
   if (menu === undefined) return <div className="grid min-h-screen place-items-center bg-stone-950 text-stone-300">Carregando cardápio…</div>;
   if (menu === null) return <div className="grid min-h-screen place-items-center bg-stone-950 p-8 text-center text-stone-300">Não foi possível abrir este cardápio. Peça um novo QR Code ao restaurante.</div>;
-  if (mode === 'splash') return <Splash menu={menu} onStart={() => setMode('menu')} onAlt={() => setMode('alt')} />;
   if (mode === 'alt') return <AltMenu menu={menu} onExit={() => setMode('menu')} />;
   return <MenuView menu={menu} />;
 }
@@ -66,6 +65,8 @@ export default function App() {
   if (isRoot && intro === 'alt') return <AltMenu menu={menu} onExit={() => setIntro('app')} />;
 
   if (hash.startsWith('#/c/') || hash === '#/c') return <SharedMenu code={hash.slice(4)} />;
+  // Link do QR Code: abre direto na tela do cliente, sem a tela de abertura.
+  if (hash === '#/cliente') return <MenuView menu={menu} />;
   if (hash === '#/preview') {
     return (
       <>

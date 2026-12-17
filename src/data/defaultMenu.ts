@@ -2,9 +2,17 @@ import type { Category, Menu } from '@/lib/types';
 
 type Row = [string, string, number, number?, string?, string?]; // nome, descrição, preço, preço 2, código, código 2º preço
 let n = 0;
+
+// Tempo de preparo padrão (minutos) por categoria — 0 = pronta na hora.
+// O dono pode mudar o tempo de cada item no painel. As refeições usam 50
+// minutos porque o próprio cardápio do restaurante diz "em média 50 minutos".
+const PREP: Record<string, number> = {
+  entradas: 15, porcoes: 30, refeicoes: 50, parmegiana: 50, peixes: 50,
+  guarnicoes: 10, sobremesas: 10, cervejas: 0, diversos: 0, drinks: 5, doses: 0, sucos: 5,
+};
 const C = (name: string, img: string, labels: [string, string] | undefined, note: string, rows: Row[]): Category => ({
   id: img, name, img, labels, note: note || undefined,
-  items: rows.map(([name, desc, price, price2, code, code2]) => ({ id: `i${n++}`, name, desc, price, price2, code, code2 })),
+  items: rows.map(([name, desc, price, price2, code, code2]) => ({ id: `i${n++}`, name, desc, price, price2, code, code2, prepTime: PREP[img] })),
 });
 
 // Cardápio La Plata Parrilla (cadastrado a partir do PDF).

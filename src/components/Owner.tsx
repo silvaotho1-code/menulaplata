@@ -105,6 +105,8 @@ export default function Owner({ menu, setMenu }: { menu: Menu; setMenu: (m: Menu
                           <input className={field} placeholder="Código 2º preço (Ex: 080)" value={i.code2 || ''}
                             onChange={(e) => setCat(c.id, (x) => ({ ...x, items: x.items.map((y) => (y.id === i.id ? { ...y, code2: e.target.value } : y)) }))} />
                         )}
+                        <input className={field} placeholder="Tempo de preparo (min) — 0 = pronta na hora" inputMode="numeric" value={i.prepTime ?? ''}
+                          onChange={(e) => setCat(c.id, (x) => ({ ...x, items: x.items.map((y) => (y.id === i.id ? { ...y, prepTime: e.target.value === '' ? undefined : Math.max(0, parseInt(e.target.value, 10) || 0) } : y)) }))} />
                       </div>
                       <textarea className={field + ' sm:col-span-3'} rows={2} placeholder="Descrição (é isso que será narrado)" value={i.desc}
                         onChange={(e) => setCat(c.id, (x) => ({ ...x, items: x.items.map((y) => (y.id === i.id ? { ...y, desc: e.target.value } : y)) }))} />
@@ -163,15 +165,16 @@ function QrTab({ menu }: { menu: Menu }) {
   useEffect(() => {
     let alive = true;
     const root = base.replace(/#.*$/, '');
-    // Com Supabase, o QR Code é só o endereço do site: o app carrega o
-    // menu da nuvem sozinho quando o cliente abre.
+    // Com Supabase, o QR Code é só o endereço do site + #/cliente: o app
+    // abre direto na tela do cliente e carrega o menu da nuvem sozinho.
+    const link = root + '#/cliente';
     if (supabaseConfigured) {
       (async () => {
         try {
-          const data = await QRCode.toDataURL(root, { width: 900, margin: 2, errorCorrectionLevel: 'L' });
-          if (alive) { setUrl(root); setImg(data); setErr(''); }
+          const data = await QRCode.toDataURL(link, { width: 900, margin: 2, errorCorrectionLevel: 'L' });
+          if (alive) { setUrl(link); setImg(data); setErr(''); }
         } catch {
-          if (alive) { setUrl(root); setImg(''); setErr('Não foi possível gerar o QR Code.'); }
+          if (alive) { setUrl(link); setImg(''); setErr('Não foi possível gerar o QR Code.'); }
         }
       })();
       return () => { alive = false; };
@@ -179,12 +182,12 @@ function QrTab({ menu }: { menu: Menu }) {
     (async () => {
       const code = await encodeMenu(menu);
       // QR leve: se o cardápio for grande, usa o link curto (cardápio gravado no app)
-      const link = code.length > 700 ? root + '#/c/padrao' : root + '#/c/' + code;
+      const link2 = code.length > 700 ? root + '#/c/padrao' : root + '#/c/' + code;
       try {
-        const data = await QRCode.toDataURL(link, { width: 900, margin: 2, errorCorrectionLevel: 'L' });
-        if (alive) { setUrl(link); setImg(data); setErr(''); }
+        const data = await QRCode.toDataURL(link2, { width: 900, margin: 2, errorCorrectionLevel: 'L' });
+        if (alive) { setUrl(link2); setImg(data); setErr(''); }
       } catch {
-        if (alive) { setUrl(link); setImg(''); setErr('O cardápio ficou grande demais para caber em um QR Code. Reduza descrições ou use um banco de dados (ex.: Supabase).'); }
+        if (alive) { setUrl(link2); setImg(''); setErr('O cardápio ficou grande demais para caber em um QR Code. Reduza descrições ou use um banco de dados (ex.: Supabase).'); }
       }
     })();
     return () => { alive = false; };
