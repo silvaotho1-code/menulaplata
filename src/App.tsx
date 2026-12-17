@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import MenuView from '@/components/MenuView';
 import Owner from '@/components/Owner';
+import AdminGate from '@/components/AdminGate';
 import Splash from '@/components/Splash';
 import AltMenu from '@/components/AltMenu';
 import type { Menu } from '@/lib/types';
+import { isAdminSession } from '@/lib/adminAuth';
 import { decodeMenu, getCloudUpdatedAt, loadMenu, loadMenuFromCloud, loadMenuUpdatedAt, markCloudHydrated, saveMenu } from '@/lib/store';
 
 const useHash = () => {
@@ -30,6 +32,7 @@ export default function App() {
   const hash = useHash();
   const [menu, setMenu] = useState<Menu>(loadMenu);
   const [intro, setIntro] = useState<'splash' | 'app' | 'alt'>('splash');
+  const [adminOk, setAdminOk] = useState(isAdminSession());
   const menuRef = useRef(menu);
   menuRef.current = menu;
   useEffect(() => saveMenu(menu), [menu]);
@@ -75,5 +78,8 @@ export default function App() {
       </>
     );
   }
-  return <Owner menu={menu} setMenu={setMenu} />;
+  // Painel do dono: primeiro acesso cadastra a senha, depois pede a senha.
+  // Qualquer outro endereço cai aqui também — o painel nunca abre sem senha.
+  if (adminOk) return <Owner menu={menu} setMenu={setMenu} onLock={() => setAdminOk(false)} />;
+  return <AdminGate menu={menu} setMenu={setMenu} onUnlock={() => setAdminOk(true)} />;
 }

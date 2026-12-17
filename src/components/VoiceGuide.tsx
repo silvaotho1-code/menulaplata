@@ -64,8 +64,18 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     }
     window.speechSynthesis.cancel();
     const u = utter(text);
-    u.onend = () => onDone?.();
-    u.onerror = () => onDone?.();
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(safety);
+      onDone?.();
+    };
+    // Segurança: se a voz travar (ex.: celular bloqueando som sem toque),
+    // o fluxo continua mesmo assim em vez de ficar parado para sempre.
+    const safety = window.setTimeout(finish, Math.min(15000, 3000 + text.length * 90));
+    u.onend = finish;
+    u.onerror = finish;
     window.speechSynthesis.speak(u);
   }, []);
 

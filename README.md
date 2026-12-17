@@ -27,9 +27,13 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   painel do dono (0 = pronta na hora).
 - **Painel do dono (Owner)** — editar pratos, preços e categorias, e gerar
   **QR Code** com o link do cardápio para colocar nas mesas. O botão
-  **Administrador** aparece ao abrir o app (na tela inicial e no topo do
-  cardápio) e abre o painel: lá o dono cadastra, edita, exclui e adiciona
-  produtos, muda o tempo de preparo e gera o QR Code.
+  **Administrador** fica dentro da tela do cliente (no topo do cardápio) e
+  abre a tela **Entre e Cadastre**: **Entrar** pede a senha; **Cadastrar**
+  cria a senha do painel (mínimo 4 números ou letras). **Só pode 1
+  administrador** — depois que um se cadastra, o botão Cadastrar some (só
+  fica o Entrar). A senha é guardada como hash junto com o cardápio (vale em
+  qualquer aparelho) e a sessão dura só até fechar a aba. Dentro do painel
+  tem **Trocar senha** e **Sair**.
 - **Link compartilhável** — o cardápio inteiro vai dentro da URL (`#/c/...`),
   sem precisar de banco de dados.
 

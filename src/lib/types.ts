@@ -5,4 +5,4 @@ export type Category = {
   note?: string; items: Item[];
 };
 export type Theme = { bg: string; card: string; accent: string; text: string };
-export type Menu = { name: string; tagline: string; theme: Theme; notes: string[]; categories: Category[] };
+export type Menu = { name: string; tagline: string; theme: Theme; notes: string[]; categories: Category[]; adminPassHash?: string; adminSalt?: string };

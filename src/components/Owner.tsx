@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Plus, Trash2, Download, Printer, Copy, Eye, ListChecks, Palette, QrCode, Check } from 'lucide-react';
+import { Plus, Trash2, Download, Printer, Copy, Eye, ListChecks, Palette, QrCode, Check, KeyRound, LogOut } from 'lucide-react';
 import type { Category, Menu, Theme } from '@/lib/types';
 import { encodeMenu, getCloudStatus, loadBase, saveBase, uid } from '@/lib/store';
 import { supabaseConfigured } from '@/lib/supabase';
+import { clearAdminSession, genSalt, hashPassword, verifyPassword } from '@/lib/adminAuth';
 
 const PRESETS: { name: string; theme: Theme }[] = [
   { name: 'Brasa', theme: { bg: '#120c09', card: '#1e1410', accent: '#e8541e', text: '#f6ebe0' } },
@@ -16,9 +17,14 @@ const COLOR_LABELS: [keyof Theme, string][] = [['bg', 'Fundo'], ['card', 'Cartõ
 type Tab = 'menu' | 'cores' | 'qr';
 const field = 'w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-white placeholder-white/40 focus:border-orange-400 focus:outline-none';
 
-export default function Owner({ menu, setMenu }: { menu: Menu; setMenu: (m: Menu) => void }) {
+export default function Owner({ menu, setMenu, onLock }: { menu: Menu; setMenu: (m: Menu) => void; onLock?: () => void }) {
   const [tab, setTab] = useState<Tab>('menu');
   const [cloud, setCloud] = useState(getCloudStatus());
+  const [showPass, setShowPass] = useState(false);
+  const [cur, setCur] = useState('');
+  const [nw, setNw] = useState('');
+  const [nw2, setNw2] = useState('');
+  const [passMsg, setPassMsg] = useState('');
   useEffect(() => {
     const f = () => setCloud(getCloudStatus());
     window.addEventListener('cardapio-cloud', f);
@@ -51,6 +57,42 @@ export default function Owner({ menu, setMenu }: { menu: Menu; setMenu: (m: Menu
             <Eye size={16} /> Ver como cliente
           </a>
         </div>
+        <div className="mx-auto mt-3 flex max-w-3xl flex-wrap gap-2">
+          <button onClick={() => { setShowPass((v) => !v); setPassMsg(''); }}
+            className="flex items-center gap-2 rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold text-stone-300">
+            <KeyRound size={14} /> Trocar senha
+          </button>
+          <button
+            onClick={() => { clearAdminSession(); onLock?.(); window.location.hash = '#/cliente'; }}
+            className="flex items-center gap-2 rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold text-stone-300">
+            <LogOut size={14} /> Sair
+          </button>
+        </div>
+        {showPass && (
+          <div className="mx-auto mt-3 max-w-3xl space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <input type="password" className={field} placeholder="Senha atual" value={cur} onChange={(e) => setCur(e.target.value)} />
+              <input type="password" className={field} placeholder="Nova senha" value={nw} onChange={(e) => setNw(e.target.value)} />
+              <input type="password" className={field} placeholder="Repita a nova senha" value={nw2} onChange={(e) => setNw2(e.target.value)} />
+            </div>
+            {passMsg && <p className="text-sm text-red-300">{passMsg}</p>}
+            <button
+              className="rounded-full bg-orange-600 px-4 py-2 text-sm font-bold text-white"
+              onClick={async () => {
+                setPassMsg('');
+                if (!(await verifyPassword(menu, cur))) return setPassMsg('Senha atual errada.');
+                if (nw.length < 4) return setPassMsg('A nova senha precisa ter pelo menos 4 números ou letras.');
+                if (nw !== nw2) return setPassMsg('As duas senhas novas não são iguais.');
+                const salt = genSalt();
+                const hash = await hashPassword(nw, salt);
+                setMenu({ ...menu, adminSalt: salt, adminPassHash: hash });
+                setCur(''); setNw(''); setNw2(''); setShowPass(false);
+              }}
+            >
+              Salvar nova senha
+            </button>
+          </div>
+        )}
         <nav className="mx-auto mt-4 flex max-w-3xl gap-2">
           {tabs.map(([k, label, Icon]) => (
             <button key={k} onClick={() => setTab(k)}
