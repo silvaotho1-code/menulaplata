@@ -7,6 +7,7 @@ import {
   decide,
   guideList,
   initialStep,
+  pauseStep,
   shouldFeed,
   type GuideStep,
 } from '@/lib/voiceGuide';
@@ -77,9 +78,12 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
       if (done) return;
       done = true;
       window.clearTimeout(safety);
+      // O app parou de falar (mesmo que a fala já tenha sido trocada por
+      // outra): sem isso o vigia do microfone não religava o microfone
+      // depois de uma pausa, porque achava que o app ainda estava falando.
+      speakingRef.current = false;
       // Fala antiga (já foi trocada por outra): não mexe em nada.
       if (seq !== speakSeq.current) return;
-      speakingRef.current = false;
       onDone?.();
     };
     // Segurança: se a voz travar (ex.: celular bloqueando som sem toque),
@@ -188,6 +192,39 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     setStatus('Guia de voz desligado.');
   }, [onReadingItem, stopWatchdog]);
 
+  // Pausa o guia (ex.: chegou uma ligação): a voz para na hora e o app
+  // guarda onde parou. Para voltar, o cliente fala "continuar" ou toca em
+  // Continuar. O microfone continua ligado para ouvir o "continuar".
+  const pauseGuide = useCallback(() => {
+    if (!activeRef.current) return;
+    const cur = stepRef.current;
+    if (cur.phase === 'paused' || cur.phase === 'waiting' || cur.phase === 'idle') return;
+    clearTimer();
+    speakSeq.current++; // cancela fala que ainda ia começar
+    speakingRef.current = false;
+    if (speechSupported()) window.speechSynthesis.cancel();
+    const paused = pauseStep(cur);
+    stepRef.current = paused;
+    setStep(paused);
+    onReadingItem?.(null);
+    setStatus('Pausado. Fale "continuar" ou toque em Continuar.');
+  }, [onReadingItem]);
+
+  // Quando o celular sai do app (ex.: atender uma ligação), o guia pausa
+  // sozinho — quando desligar, é só falar "continuar" ou tocar em Continuar.
+  useEffect(() => {
+    const onLeave = () => pauseGuide();
+    const onVis = () => {
+      if (document.hidden) onLeave();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', onLeave);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', onLeave);
+    };
+  }, [pauseGuide]);
+
   const start = useCallback(() => {
     if (activeRef.current) return;
     activeRef.current = true;
@@ -223,6 +260,9 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
       sr.onerror = (e) => {
         setListening(false);
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          // Na pausa (ex.: durante uma ligação) o microfone pode ficar
+          // ocupado: não desliga o guia, o vigia tenta de novo quando voltar.
+          if (stepRef.current.phase === 'paused') return;
           setMicDenied(true);
           setStatus('O microfone não foi permitido. Toque em "Permitir" no navegador e depois no microfone aqui.');
           stopAll();
@@ -276,8 +316,9 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   };
 
   // Prato que está sendo lido agora (para mostrar em letras grandes).
+  // Na pausa, continua mostrando o prato onde parou.
   const currentItem =
-    step.phase === 'reading' && step.list ? guideList(menu, step.list)[step.index] : null;
+    (step.phase === 'reading' || step.phase === 'paused') && step.list ? guideList(menu, step.list)[step.index] : null;
 
   return (
     <div
@@ -349,6 +390,12 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
           )}
           {step.phase === 'idle' && (
             <button onClick={() => tap('me fale o cardápio')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Ouvir o cardápio</button>
+          )}
+          {step.phase === 'paused' && (
+            <button onClick={() => tap('continuar')} className="rounded-full px-6 py-3 text-lg font-bold text-white" style={{ background: t.accent }}>Continuar</button>
+          )}
+          {active && step.phase !== 'paused' && step.phase !== 'waiting' && step.phase !== 'idle' && (
+            <button onClick={pauseGuide} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Pausar</button>
           )}
         </div>
       )}

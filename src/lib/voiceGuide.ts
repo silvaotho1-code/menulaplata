@@ -12,7 +12,7 @@ import { priceToSpeech } from './speech';
 // VoiceGuide.tsx liga o microfone e a voz a ele.
 
 export type GuideList = 'food' | 'drink';
-export type GuidePhase = 'waiting' | 'welcome' | 'choice' | 'reading' | 'afterList' | 'idle';
+export type GuidePhase = 'waiting' | 'welcome' | 'choice' | 'reading' | 'afterList' | 'idle' | 'paused';
 
 export interface GuideStep {
   phase: GuidePhase;
@@ -21,6 +21,7 @@ export interface GuideStep {
   offered: GuideList | null; // lista oferecida na pergunta do fim (afterList)
   held: boolean; // travado num prato: fica repetindo só ele ("para" / "volta")
   fails: number; // vezes seguidas sem entender
+  prevPhase?: GuidePhase; // fase de antes da pausa (para o "continuar" voltar a ela)
 }
 
 export const initialStep: GuideStep = { phase: 'waiting', list: null, index: 0, offered: null, held: false, fails: 0 };
@@ -94,10 +95,20 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
       return cmd('sim', 'nao');
     case 'waiting':
       return cmd('comecar', 'iniciar');
+    case 'paused':
+      return cmd('continuar', 'continua');
     case 'idle':
     default:
       return cmd('me fale');
   }
+}
+
+/** Pausa o guia (ex.: chegou uma ligação): guarda onde parou para o "continuar" voltar. */
+export function pauseStep(step: GuideStep): GuideStep {
+  if (step.phase !== 'reading' && step.phase !== 'choice' && step.phase !== 'welcome' && step.phase !== 'afterList') {
+    return step;
+  }
+  return { ...step, phase: 'paused', prevPhase: step.phase, fails: 0 };
 }
 
 export interface DecideResult {
@@ -280,5 +291,37 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
     case 'idle':
     default:
       return { say: '', step, listen: true };
+
+    case 'paused': {
+      // Ligação atendida no meio do cardápio: "continuar" volta de onde parou.
+      if (has(h, 'continuar', 'continua', 'pode continuar')) {
+        const prev = step.prevPhase;
+        if (prev === 'reading' && step.list) {
+          const items = guideList(menu, step.list);
+          const it = items[step.index];
+          if (!it) return { say: '', step, listen: true };
+          return {
+            say: itemGuideSpeech(it.item, it.category),
+            step: { phase: 'reading', list: step.list, index: step.index, offered: null, held: step.held, fails: 0 },
+            listen: true,
+          };
+        }
+        if (prev === 'choice') {
+          return { say: 'Comida ou bebida?', step: { phase: 'choice', list: null, index: 0, offered: null, held: false, fails: 0 }, listen: true };
+        }
+        if (prev === 'welcome') {
+          return { say: welcomeText(menu), step: { phase: 'welcome', list: null, index: 0, offered: null, held: false, fails: 0 }, listen: true };
+        }
+        if (prev === 'afterList' && step.offered) {
+          return {
+            say: `Posso falar ${step.offered === 'drink' ? 'Bebida' : 'Comida'}?`,
+            step: { phase: 'afterList', list: step.list, index: step.index, offered: step.offered, held: false, fails: 0 },
+            listen: true,
+          };
+        }
+        return { say: IDLE_TEXT, step: { phase: 'idle', list: null, index: 0, offered: null, held: false, fails: 0 }, listen: true };
+      }
+      return { say: '', step, listen: true };
+    }
   }
 }

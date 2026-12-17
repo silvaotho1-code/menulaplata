@@ -22,6 +22,9 @@ export function utter(text: string) {
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'pt-BR';
   u.rate = 0.95;
+  // A voz do app mais baixa: o microfone ouve o cliente com a voz normal,
+  // sem ele ter que gritar por cima da voz do app (e menos eco).
+  u.volume = 0.7;
   const v = pickVoice();
   if (v) u.voice = v;
   return u;
