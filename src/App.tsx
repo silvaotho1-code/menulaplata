@@ -6,6 +6,7 @@ import Splash from '@/components/Splash';
 import AltMenu from '@/components/AltMenu';
 import type { Menu } from '@/lib/types';
 import { isAdminSession } from '@/lib/adminAuth';
+import { supabaseConfigured } from '@/lib/supabase';
 import { decodeMenu, getCloudUpdatedAt, loadMenu, loadMenuFromCloud, loadMenuUpdatedAt, markCloudHydrated, saveMenu } from '@/lib/store';
 
 const useHash = () => {
@@ -33,6 +34,11 @@ export default function App() {
   const [menu, setMenu] = useState<Menu>(loadMenu);
   const [intro, setIntro] = useState<'splash' | 'app' | 'alt'>('splash');
   const [adminOk, setAdminOk] = useState(isAdminSession());
+  // O painel do dono só abre depois que a nuvem respondeu: numa janela
+  // anônima o menu local é o padrão (sem senha) e a porta mostrava
+  // "Cadastrar" mesmo já existindo administrador — cadastrar de novo
+  // apagava a senha antiga na nuvem. Sem Supabase não há o que esperar.
+  const [cloudReady, setCloudReady] = useState(!supabaseConfigured);
   const menuRef = useRef(menu);
   menuRef.current = menu;
   useEffect(() => saveMenu(menu), [menu]);
@@ -55,7 +61,10 @@ export default function App() {
       })
       .finally(() => {
         markCloudHydrated();
-        if (alive) saveMenu(menuRef.current);
+        if (alive) {
+          setCloudReady(true);
+          saveMenu(menuRef.current);
+        }
       });
     return () => {
       alive = false;
@@ -80,6 +89,11 @@ export default function App() {
   }
   // Painel do dono: primeiro acesso cadastra a senha, depois pede a senha.
   // Qualquer outro endereço cai aqui também — o painel nunca abre sem senha.
+  // Enquanto a nuvem não respondeu, não mostra a porta: o menu local ainda
+  // é o padrão e ela diria que não há administrador (veja cloudReady).
+  if (!cloudReady) {
+    return <div className="grid min-h-screen place-items-center bg-stone-950 text-stone-300">Carregando…</div>;
+  }
   if (adminOk) return <Owner menu={menu} setMenu={setMenu} onLock={() => setAdminOk(false)} />;
   return <AdminGate menu={menu} setMenu={setMenu} onUnlock={() => setAdminOk(true)} />;
 }

@@ -37,7 +37,24 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   a fala nova quando ela começava junto com o cancelamento da anterior). Se
   chegar uma ligação no meio do cardápio, o guia pausa sozinho — quando
   desligar, é só falar "continuar" ou tocar em Continuar, e ele volta de onde
-  parou (tem também o botão Pausar no cartão). O tempo de preparo de cada item é editável no
+  parou (tem também o botão Pausar no cartão). O "Parar aqui" falado vale
+  mesmo no meio do prato (o filtro de eco não confunde o "parar" do
+  cliente com o "Para 2 pessoas" da voz do app), e o microfone é religado
+  sozinho a cada 1,5 s mesmo enquanto o app está falando, para o cliente
+  conseguir interromper no meio de um prato longo. A fala do guia é curta: sem
+  "Para", sem "reais" e sem "Tempo de preparo" — ex.: "Ancho. Contra filé
+  com gordura entremeada. Duas pessoas, 400 gramas, 135. Quatro pessoas,
+  650 gramas, 175. Tempo 30 minutos." ("Pronta na hora" continua quando o
+  tempo é 0.) No meio da leitura, falar
+  "bebida" (ou "comida" no meio das bebidas) não troca de lista na hora:
+  o app pergunta "Posso falar cardápio de Bebidas?" — "Sim" começa a outra
+  lista e "Não" volta para o prato onde parou (para o cliente que já
+  escolheu o prato não precisar ouvir o resto da lista). A senha do Administrador é
+  criada uma só vez e vale em qualquer aparelho: ao abrir o painel, o app
+  espera a nuvem responder antes de mostrar a porta, para não pedir para
+  criar a senha de novo numa janela anônima ou noutro aparelho — numa janela
+  anônima, ele pede para ENTRAR com a senha (a sessão não é guardada lá).
+  O tempo de preparo de cada item é editável no
   painel do dono (0 = pronta na hora).
 - **Painel do dono (Owner)** — editar pratos, preços e categorias, e gerar
   **QR Code** com o link do cardápio para colocar nas mesas. O botão

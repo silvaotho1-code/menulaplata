@@ -11,11 +11,23 @@ function pickVoice(): SpeechSynthesisVoice | undefined {
   );
 }
 
+/** Valor falado: só o número, sem "reais" (ex.: 135, 30, "19 e 90 centavos"). */
 export function priceToSpeech(n: number) {
   const r = Math.floor(n);
   const c = Math.round((n - r) * 100);
-  const reais = `${r} ${r === 1 ? 'real' : 'reais'}`;
-  return c ? `${reais} e ${c} centavos` : reais;
+  return c ? `${r} e ${c} centavos` : `${r}`;
+}
+
+const NUMERO_FALADO: Record<string, string> = {
+  '1': 'uma', '2': 'duas', '3': 'três', '4': 'quatro', '5': 'cinco',
+  '6': 'seis', '7': 'sete', '8': 'oito', '9': 'nove', '10': 'dez',
+};
+
+/** "2 pessoas, 400g" -> "duas pessoas, 400 gramas" (a voz lia "dois pessoas"). */
+export function labelToSpeech(label: string): string {
+  let s = label.replace(/^(\d+)\b/, (m) => NUMERO_FALADO[m] ?? m);
+  s = s.replace(/(\d+)\s*g\b/gi, '$1 gramas');
+  return s;
 }
 
 export function utter(text: string) {
@@ -68,7 +80,7 @@ import type { Category, Item } from './types';
 
 function itemPrice(i: Item, c: Category) {
   return i.price2 && c.labels
-    ? `Para ${c.labels[0]}, ${priceToSpeech(i.price)}. Para ${c.labels[1]}, ${priceToSpeech(i.price2)}.`
+    ? `${labelToSpeech(c.labels[0])}, ${priceToSpeech(i.price)}. ${labelToSpeech(c.labels[1])}, ${priceToSpeech(i.price2)}.`
     : i.price > 0 ? `Preço: ${priceToSpeech(i.price)}.` : '';
 }
 

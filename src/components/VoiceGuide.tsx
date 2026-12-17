@@ -54,6 +54,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   const watchdogRef = useRef<number | null>(null);
   const startedRef = useRef(false);
   const speakingRef = useRef(false); // o app está falando agora (o microfone ouve ele)
+  const listeningRef = useRef(false); // o microfone está ouvindo de verdade (o vigia usa ele)
   const speakSeq = useRef(0); // cada fala tem um número: fala antiga não pode avançar o prato
 
   const clearTimer = () => {
@@ -88,7 +89,11 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     };
     // Segurança: se a voz travar (ex.: celular bloqueando som sem toque),
     // o fluxo continua mesmo assim em vez de ficar parado para sempre.
-    const safety = window.setTimeout(finish, Math.min(15000, 3000 + text.length * 90));
+    // O timer conta os caracteres do texto, mas os números crescem muito ao
+    // serem falados ("135" vira "cento e trinta e cinco") — o timer curto
+    // cortava o último preço dos pratos com 2 valores. Folga de sobra: a
+    // fala normal termina pelo onend; o timer só salva se a voz travar.
+    const safety = window.setTimeout(finish, Math.min(30000, 5000 + text.length * 160));
     u.onend = finish;
     u.onerror = finish;
     // O Chrome engole a fala nova se ela começar no mesmo instante do
@@ -112,13 +117,14 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
 
   // Vigia do microfone: o Chrome no Android às vezes desliga o
   // reconhecimento e uma só tentativa de religar falha — aí o app fica
-  // mudo para sempre. A cada 1,5 s, se o guia está ligado e o app não está
-  // falando, tenta ligar o microfone de novo (se já estiver ouvindo, não
-  // faz nada).
+  // mudo e não ouve mais "Pula", "bebidas" ou "parar aqui". A cada 1,5 s,
+  // se o guia está ligado e o microfone está morto, tenta ligar de novo
+  // (se já estiver ouvindo, não faz nada). Vale também enquanto o app
+  // está falando, para o cliente conseguir interromper no meio do prato.
   const startWatchdog = useCallback(() => {
     if (watchdogRef.current !== null) return;
     watchdogRef.current = window.setInterval(() => {
-      if (!activeRef.current || speakingRef.current) return;
+      if (!activeRef.current || listeningRef.current) return;
       startListening();
     }, 1500);
   }, [startListening]);
@@ -177,6 +183,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     activeRef.current = false;
     setActive(false);
     setListening(false);
+    listeningRef.current = false;
     stopWatchdog();
     speakSeq.current++; // cancela fala que ainda ia começar
     clearTimer();
@@ -239,7 +246,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     } else {
       setNoMic(false);
       srRef.current = sr;
-      sr.onstart = () => setListening(true);
+      sr.onstart = () => { listeningRef.current = true; setListening(true); };
       sr.onresult = (e) => {
         const r = e.results[e.results.length - 1];
         const text = r[0]?.transcript || '';
@@ -250,6 +257,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
         feed(text.trim());
       };
       sr.onend = () => {
+        listeningRef.current = false;
         setListening(false);
         if (!activeRef.current) return;
         // Espera um pouco antes de ligar de novo (o Chrome falha se for na hora).
@@ -258,6 +266,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
         }, 150);
       };
       sr.onerror = (e) => {
+        listeningRef.current = false;
         setListening(false);
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           // Na pausa (ex.: durante uma ligação) o microfone pode ficar
@@ -382,7 +391,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
               <button onClick={() => tap('repete')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Repetir</button>
             </>
           )}
-          {step.phase === 'afterList' && (
+          {(step.phase === 'afterList' || step.phase === 'confirmSwitch') && (
             <>
               <button onClick={() => tap('sim')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Sim</button>
               <button onClick={() => tap('não')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Não</button>

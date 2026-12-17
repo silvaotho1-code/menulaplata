@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Lock, LogIn, UserPlus } from 'lucide-react';
 import type { Menu } from '@/lib/types';
 import { genSalt, hasAdminPassword, hashPassword, setAdminSession, verifyPassword } from '@/lib/adminAuth';
+import { loadMenuFromCloud } from '@/lib/store';
 
 const field = 'w-full rounded-lg border border-white/15 bg-white/5 px-3 py-3 text-white placeholder-white/40 focus:border-orange-400 focus:outline-none';
 
@@ -23,6 +24,16 @@ export default function AdminGate({ menu, setMenu, onUnlock }: { menu: Menu; set
     if (pass !== pass2) return setErr('As duas senhas não são iguais. Digite de novo.');
     setBusy(true);
     try {
+      // Confere na nuvem antes de criar: numa janela anônima ou noutro
+      // aparelho o menu local ainda não tem a senha, mas a nuvem tem —
+      // criar outra apagaria a senha que já existe.
+      const cloud = await loadMenuFromCloud();
+      if (cloud && hasAdminPassword(cloud)) {
+        setMenu(cloud);
+        setMode('login');
+        setPass('');
+        return setErr('Já existe um administrador cadastrado. Digite a senha para entrar.');
+      }
       const salt = genSalt();
       const hash = await hashPassword(pass, salt);
       setMenu({ ...menu, adminSalt: salt, adminPassHash: hash });

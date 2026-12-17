@@ -1,5 +1,5 @@
 import type { Category, Item, Menu } from './types';
-import { priceToSpeech } from './speech';
+import { labelToSpeech, priceToSpeech } from './speech';
 
 // Guia de voz para o cliente cego: o app ouve o cliente e fala sozinho.
 // Fluxo: QR abre a tela do cliente -> cliente fala "Começar" -> app
@@ -8,11 +8,14 @@ import { priceToSpeech } from './speech';
 // Comandos: "pula" (próximo), "volta" (volta um e fica repetindo ele),
 // "para" (fica repetindo o prato atual, sem ir para frente), "repete",
 // "quero" (escolheu o prato -> pergunta "Posso falar Bebida?").
+// Trocar de lista no meio da leitura ("bebida" no meio das comidas)
+// pergunta antes: "Posso falar cardápio de Bebidas?" — "Sim" começa a
+// outra lista, "Não" volta para o prato onde parou.
 // Este arquivo é só a decisão (puro, sem navegador): o componente
 // VoiceGuide.tsx liga o microfone e a voz a ele.
 
 export type GuideList = 'food' | 'drink';
-export type GuidePhase = 'waiting' | 'welcome' | 'choice' | 'reading' | 'afterList' | 'idle' | 'paused';
+export type GuidePhase = 'waiting' | 'welcome' | 'choice' | 'reading' | 'afterList' | 'idle' | 'paused' | 'confirmSwitch';
 
 export interface GuideStep {
   phase: GuidePhase;
@@ -48,7 +51,7 @@ export function welcomeText(menu: Menu) {
 function prepSpeech(i: Item): string {
   if (i.prepTime === undefined) return '';
   if (i.prepTime === 0) return 'Pronta na hora.';
-  return `Tempo de preparo ${i.prepTime} ${i.prepTime === 1 ? 'minuto' : 'minutos'}.`;
+  return `Tempo ${i.prepTime} ${i.prepTime === 1 ? 'minuto' : 'minutos'}.`;
 }
 
 /** O que o app fala de um item: nome, descrição (quantidade), valor e tempo de preparo. */
@@ -56,7 +59,7 @@ export function itemGuideSpeech(i: Item, c: Category): string {
   const desc = i.desc ? (i.desc.endsWith('.') ? i.desc : i.desc + '.') : '';
   const price =
     i.price2 && c.labels
-      ? `Para ${c.labels[0]}, ${priceToSpeech(i.price)}. Para ${c.labels[1]}, ${priceToSpeech(i.price2)}.`
+      ? `${labelToSpeech(c.labels[0])}, ${priceToSpeech(i.price)}. ${labelToSpeech(c.labels[1])}, ${priceToSpeech(i.price2)}.`
       : i.price > 0
         ? `${priceToSpeech(i.price)}.`
         : '';
@@ -83,14 +86,21 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
   const bothFoodDrink = h.includes('comida') && h.includes('bebida');
   const questionEcho = h.includes('posso falar o cardapio') || h.includes('posso falar bebida');
   switch (phase) {
-    case 'reading':
+    case 'reading': {
       // A fala do prato nunca tem essas palavras — qualquer uma delas é o cliente.
-      return cmd('pula', 'pular', 'quero', 'volta', 'repete', 'comida', 'bebida');
+      if (cmd('pula', 'pular', 'quero', 'volta', 'repete', 'comida', 'bebida')) return true;
+      // "parar"/"para" do cliente x o eco "Para 2 pessoas" do app: o eco é
+      // sempre "para + número + pessoas" — o comando nunca tem número.
+      if (h.includes('parar')) return true;
+      if (/\bpara\b/.test(h) && !/\bpara\s+\d+\s*pessoas\b/.test(h)) return true;
+      return false;
+    }
     case 'choice':
       if (bothFoodDrink) return false; // eco de "Comida ou bebida?"
       return cmd('comida', 'bebida');
     case 'welcome':
     case 'afterList':
+    case 'confirmSwitch':
       if (questionEcho && !cmd('sim', 'nao')) return false; // eco puro da pergunta
       return cmd('sim', 'nao');
     case 'waiting':
@@ -105,7 +115,7 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
 
 /** Pausa o guia (ex.: chegou uma ligação): guarda onde parou para o "continuar" voltar. */
 export function pauseStep(step: GuideStep): GuideStep {
-  if (step.phase !== 'reading' && step.phase !== 'choice' && step.phase !== 'welcome' && step.phase !== 'afterList') {
+  if (step.phase !== 'reading' && step.phase !== 'choice' && step.phase !== 'welcome' && step.phase !== 'afterList' && step.phase !== 'confirmSwitch') {
     return step;
   }
   return { ...step, phase: 'paused', prevPhase: step.phase, fails: 0 };
@@ -165,6 +175,19 @@ export function advance(menu: Menu, step: GuideStep): DecideResult {
   return {
     say: 'Fim do cardápio de bebidas. Bom apetite! Quando quiser ouvir de novo, é só falar: me fale o cardápio.',
     step: { phase: 'idle', list: null, index: 0, offered: null, held: false, fails: 0 },
+    listen: true,
+  };
+}
+
+/** Volta a ler o prato onde parou (depois de um "não" na troca de lista ou de uma pausa). */
+function resumeReading(menu: Menu, step: GuideStep): DecideResult {
+  if (!step.list) return { say: '', step, listen: true };
+  const items = guideList(menu, step.list);
+  const it = items[step.index];
+  if (!it) return { say: '', step, listen: true };
+  return {
+    say: itemGuideSpeech(it.item, it.category),
+    step: { phase: 'reading', list: step.list, index: step.index, offered: null, held: step.held, fails: 0 },
     listen: true,
   };
 }
@@ -259,9 +282,44 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
         if (!current) return { say: '', step, listen: true };
         return { say: itemGuideSpeech(current.item, current.category), step: { ...step, fails: 0 }, listen: true };
       }
-      if (has(h, 'comida', 'comer')) return startList(menu, 'food');
-      if (has(h, 'bebida', 'beber')) return startList(menu, 'drink');
+      // Trocar de lista no meio da leitura pede confirmação primeiro: o
+      // cliente pode já ter escolhido o prato e só quer pular para a outra
+      // lista, sem ouvir o resto. "Não" volta para o prato onde parou.
+      if (has(h, 'bebida', 'beber')) {
+        if (step.list === 'food') {
+          return {
+            say: 'Posso falar cardápio de Bebidas?',
+            step: { phase: 'confirmSwitch', list: step.list, index: step.index, offered: 'drink', held: false, fails: 0 },
+            listen: true,
+          };
+        }
+        return startList(menu, 'drink');
+      }
+      if (has(h, 'comida', 'comer')) {
+        if (step.list === 'drink') {
+          return {
+            say: 'Posso falar cardápio de Comidas?',
+            step: { phase: 'confirmSwitch', list: step.list, index: step.index, offered: 'food', held: false, fails: 0 },
+            listen: true,
+          };
+        }
+        return startList(menu, 'food');
+      }
       return { say: '', step, listen: true };
+    }
+
+    case 'confirmSwitch': {
+      // Troca de lista confirmada: "Sim" começa a outra lista; "Não"
+      // volta para o prato onde parou, sem perder o lugar.
+      if (has(h, 'sim', 'quero', 'pode', 'claro') && step.offered) return startList(menu, step.offered);
+      if (has(h, 'nao', 'obrigado', 'chega')) return resumeReading(menu, step);
+      const fails = step.fails + 1;
+      if (fails >= 2) return resumeReading(menu, step);
+      return {
+        say: `Não entendi. Quer ouvir ${step.offered ? LIST_NAME[step.offered] : 'a outra lista'}? Diga sim ou não.`,
+        step: { ...step, fails },
+        listen: true,
+      };
     }
 
     case 'afterList': {
@@ -296,21 +354,19 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
       // Ligação atendida no meio do cardápio: "continuar" volta de onde parou.
       if (has(h, 'continuar', 'continua', 'pode continuar')) {
         const prev = step.prevPhase;
-        if (prev === 'reading' && step.list) {
-          const items = guideList(menu, step.list);
-          const it = items[step.index];
-          if (!it) return { say: '', step, listen: true };
-          return {
-            say: itemGuideSpeech(it.item, it.category),
-            step: { phase: 'reading', list: step.list, index: step.index, offered: null, held: step.held, fails: 0 },
-            listen: true,
-          };
-        }
+        if (prev === 'reading') return resumeReading(menu, step);
         if (prev === 'choice') {
           return { say: 'Comida ou bebida?', step: { phase: 'choice', list: null, index: 0, offered: null, held: false, fails: 0 }, listen: true };
         }
         if (prev === 'welcome') {
           return { say: welcomeText(menu), step: { phase: 'welcome', list: null, index: 0, offered: null, held: false, fails: 0 }, listen: true };
+        }
+        if (prev === 'confirmSwitch' && step.offered) {
+          return {
+            say: `Posso falar cardápio de ${step.offered === 'drink' ? 'Bebidas' : 'Comidas'}?`,
+            step: { phase: 'confirmSwitch', list: step.list, index: step.index, offered: step.offered, held: false, fails: 0 },
+            listen: true,
+          };
         }
         if (prev === 'afterList' && step.offered) {
           return {
