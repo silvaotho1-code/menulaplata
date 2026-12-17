@@ -28,7 +28,11 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   usar): Começar, Sim, Não, Comida, Bebida, Quero esse, Pular, Voltar, Parar
   aqui, Repetir. O prato que está sendo lido aparece em destaque na tela e a
   tela rola até ele. Funciona no Chrome no Android (microfone precisa ser
-  permitido na primeira vez). O tempo de preparo de cada item é editável no
+  permitido na primeira vez). O botão do microfone fica vermelho só quando o
+  microfone está ouvindo de verdade — se ficar cinza, o Chrome desligou o
+  microfone (o app tenta ligar de novo sozinho a cada 1,5 s). O "Pula" no meio
+  da leitura espera um pouco antes de falar o próximo prato (o Chrome engolia
+  a fala nova quando ela começava junto com o cancelamento da anterior). O tempo de preparo de cada item é editável no
   painel do dono (0 = pronta na hora).
 - **Painel do dono (Owner)** — editar pratos, preços e categorias, e gerar
   **QR Code** com o link do cardápio para colocar nas mesas. O botão

@@ -69,6 +69,37 @@ const norm = (s: string) =>
     .replace(/[̀-ͯ]/g, '');
 const has = (h: string, ...words: string[]) => words.some((w) => h.includes(w));
 
+/**
+ * O microfone ouve a voz do próprio app: decide se o que foi ouvido vale
+ * como comando do cliente ou se é só o eco da voz do app. Puro: dá para
+ * testar sem navegador. Enquanto o app fala, só passa o que o cliente pode
+ * estar respondendo naquela fase — o resto é o eco e é ignorado.
+ */
+export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhase): boolean {
+  if (!speaking) return true;
+  const h = norm(heardRaw);
+  const cmd = (...words: string[]) => words.some((w) => h.includes(w));
+  const bothFoodDrink = h.includes('comida') && h.includes('bebida');
+  const questionEcho = h.includes('posso falar o cardapio') || h.includes('posso falar bebida');
+  switch (phase) {
+    case 'reading':
+      // A fala do prato nunca tem essas palavras — qualquer uma delas é o cliente.
+      return cmd('pula', 'pular', 'quero', 'volta', 'repete', 'comida', 'bebida');
+    case 'choice':
+      if (bothFoodDrink) return false; // eco de "Comida ou bebida?"
+      return cmd('comida', 'bebida');
+    case 'welcome':
+    case 'afterList':
+      if (questionEcho && !cmd('sim', 'nao')) return false; // eco puro da pergunta
+      return cmd('sim', 'nao');
+    case 'waiting':
+      return cmd('comecar', 'iniciar');
+    case 'idle':
+    default:
+      return cmd('me fale');
+  }
+}
+
 export interface DecideResult {
   say: string; // '' = não fala nada (ignora o que ouviu)
   step: GuideStep;

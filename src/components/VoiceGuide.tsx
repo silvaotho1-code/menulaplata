@@ -7,6 +7,7 @@ import {
   decide,
   guideList,
   initialStep,
+  shouldFeed,
   type GuideStep,
 } from '@/lib/voiceGuide';
 
@@ -15,6 +16,7 @@ type SR = {
   continuous: boolean;
   interimResults: boolean;
   onresult: ((e: { results: { length: number; [i: number]: { [j: number]: { transcript: string } } }; resultIndex: number }) => void) | null;
+  onstart: (() => void) | null;
   onend: (() => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   start: () => void;
@@ -35,19 +37,10 @@ function createRecognition(): SR | null {
 
 const GAP_MS = 900; // respiro entre um prato e o próximo (a leitura não para)
 
-// Palavras que valem como comando mesmo enquanto o app está falando.
-// O microfone ouve a voz do próprio app: sem esse filtro, o app se ouvia
-// dizendo "Para 2 pessoas..." e travava no prato ("para") ou pulava sozinho.
-const norm = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '');
-const PRIORITY_COMMANDS = ['pula', 'pular', 'quero', 'volta', 'repete', 'sim', 'nao', 'comecar', 'iniciar', 'me fale'];
-
 /** Guia de voz do cliente: ouve "Começar" e depois fala o cardápio sozinho. */
 export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onReadingItem?: (id: string | null) => void }) {
   const [active, setActive] = useState(false);
+  const [listening, setListening] = useState(false); // o microfone está ouvindo de verdade
   const [status, setStatus] = useState('Guia de voz desligado.');
   const [noMic, setNoMic] = useState(false);
   const [micDenied, setMicDenied] = useState(false);
@@ -57,6 +50,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   const activeRef = useRef(false);
   const srRef = useRef<SR | null>(null);
   const timerRef = useRef<number | null>(null);
+  const watchdogRef = useRef<number | null>(null);
   const startedRef = useRef(false);
   const speakingRef = useRef(false); // o app está falando agora (o microfone ouve ele)
   const speakSeq = useRef(0); // cada fala tem um número: fala antiga não pode avançar o prato
@@ -93,7 +87,13 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     const safety = window.setTimeout(finish, Math.min(15000, 3000 + text.length * 90));
     u.onend = finish;
     u.onerror = finish;
-    window.speechSynthesis.speak(u);
+    // O Chrome engole a fala nova se ela começar no mesmo instante do
+    // cancel() (é o que quebrava o "Pula" no meio da leitura): espera um
+    // pouco antes de falar.
+    window.setTimeout(() => {
+      if (seq !== speakSeq.current || !activeRef.current) return;
+      window.speechSynthesis.speak(u);
+    }, 120);
   }, []);
 
   const startListening = useCallback(() => {
@@ -103,6 +103,26 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
       sr.start();
     } catch {
       // já estava ouvindo
+    }
+  }, []);
+
+  // Vigia do microfone: o Chrome no Android às vezes desliga o
+  // reconhecimento e uma só tentativa de religar falha — aí o app fica
+  // mudo para sempre. A cada 1,5 s, se o guia está ligado e o app não está
+  // falando, tenta ligar o microfone de novo (se já estiver ouvindo, não
+  // faz nada).
+  const startWatchdog = useCallback(() => {
+    if (watchdogRef.current !== null) return;
+    watchdogRef.current = window.setInterval(() => {
+      if (!activeRef.current || speakingRef.current) return;
+      startListening();
+    }, 1500);
+  }, [startListening]);
+
+  const stopWatchdog = useCallback(() => {
+    if (watchdogRef.current !== null) {
+      window.clearInterval(watchdogRef.current);
+      watchdogRef.current = null;
     }
   }, []);
 
@@ -152,6 +172,9 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   const stopAll = useCallback(() => {
     activeRef.current = false;
     setActive(false);
+    setListening(false);
+    stopWatchdog();
+    speakSeq.current++; // cancela fala que ainda ia começar
     clearTimer();
     onReadingItem?.(null);
     if (srRef.current) {
@@ -163,7 +186,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     }
     if (speechSupported()) window.speechSynthesis.cancel();
     setStatus('Guia de voz desligado.');
-  }, [onReadingItem]);
+  }, [onReadingItem, stopWatchdog]);
 
   const start = useCallback(() => {
     if (activeRef.current) return;
@@ -179,30 +202,18 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     } else {
       setNoMic(false);
       srRef.current = sr;
+      sr.onstart = () => setListening(true);
       sr.onresult = (e) => {
         const r = e.results[e.results.length - 1];
         const text = r[0]?.transcript || '';
         if (!text.trim()) return;
-        // Enquanto o app fala, o microfone ouve a voz do próprio app.
-        // Na leitura dos pratos, só aceita um comando curto e claro ("Pula",
-        // "Quero", "Sim"...); o resto é o eco da voz do app e é ignorado.
-        // Nas perguntas, "Comida", "Bebida" e "Sim" valem mesmo enquanto o
-        // app pergunta — só o eco da pergunta inteira é ignorado.
-        if (speakingRef.current) {
-          const n = norm(text);
-          const words = n.split(/\s+/).filter(Boolean);
-          if (stepRef.current.phase === 'reading') {
-            if (words.length > 4 || !PRIORITY_COMMANDS.some((w) => n.includes(w))) return;
-          } else {
-            if (n.includes('comida') && n.includes('bebida')) return; // eco de "Comida ou bebida?"
-            if (n.includes('posso falar o cardapio')) return; // eco da pergunta
-            if (n.includes('posso falar bebida')) return; // eco da pergunta
-            if (words.length > 6) return; // frase longa = eco, não comando
-          }
-        }
+        // Enquanto o app fala, o microfone ouve a voz do próprio app:
+        // só passa o que pode ser comando do cliente naquela fase.
+        if (!shouldFeed(text, speakingRef.current, stepRef.current.phase)) return;
         feed(text.trim());
       };
       sr.onend = () => {
+        setListening(false);
         if (!activeRef.current) return;
         // Espera um pouco antes de ligar de novo (o Chrome falha se for na hora).
         window.setTimeout(() => {
@@ -210,6 +221,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
         }, 150);
       };
       sr.onerror = (e) => {
+        setListening(false);
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           setMicDenied(true);
           setStatus('O microfone não foi permitido. Toque em "Permitir" no navegador e depois no microfone aqui.');
@@ -222,10 +234,11 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
         }
       };
       startListening();
+      startWatchdog();
     }
     // Não fala nada ainda: espera o cliente dizer "Começar".
     setStatus('Diga "Começar" para ouvir o cardápio.');
-  }, [feed, startListening, stopAll]);
+  }, [feed, startListening, stopAll, startWatchdog]);
 
   // Liga o microfone sozinho quando a tela do cliente abre (o QR já caiu direto aqui).
   useEffect(() => {
@@ -239,6 +252,11 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     () => () => {
       activeRef.current = false;
       clearTimer();
+      speakSeq.current++; // cancela fala que ainda ia começar
+      if (watchdogRef.current !== null) {
+        window.clearInterval(watchdogRef.current);
+        watchdogRef.current = null;
+      }
       if (srRef.current) {
         try {
           srRef.current.abort();
@@ -274,7 +292,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
           aria-label={active ? 'Desligar guia de voz' : 'Ligar guia de voz'}
           aria-pressed={active}
           className="grid h-16 w-16 shrink-0 place-items-center rounded-full text-white"
-          style={{ background: active ? t.accent : '#555' }}
+          style={{ background: listening ? t.accent : '#555' }}
         >
           {active ? <Mic size={30} /> : <MicOff size={30} />}
         </button>
