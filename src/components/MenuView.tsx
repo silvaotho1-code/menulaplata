@@ -36,12 +36,10 @@ export default function MenuView({ menu }: { menu: Menu }) {
         </p>
         <a
           href="#/dono"
-          aria-label="Administrador"
-          title="Administrador"
-          className="absolute right-3 top-3 grid h-10 w-10 place-items-center rounded-full opacity-30 transition-opacity hover:opacity-80 focus:opacity-80"
-          style={{ color: t.text }}
+          className="mt-6 inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold opacity-80"
+          style={{ borderColor: t.accent + '88', color: t.text }}
         >
-          <Settings size={18} />
+          <Settings size={16} /> Administrador
         </a>
       </header>
 

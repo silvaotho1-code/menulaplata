@@ -73,14 +73,6 @@ const norm = (s: string) =>
     .replace(/[̀-ͯ]/g, '');
 const has = (h: string, ...words: string[]) => words.some((w) => h.includes(w));
 
-// O Chrome erra palavras curtas ("comido", "comidas", "bomida"...): aceita
-// o começo da palavra e parecidas. Na leitura do prato (em que o microfone
-// ouve a voz do app) só vale o começo da palavra, para não confundir com o eco.
-const isFood = (h: string) => has(h, 'comid', 'comer', 'prato', 'almoco', 'refeicao', 'janta');
-const isDrink = (h: string) => has(h, 'bebid', 'beber', 'drink', 'suco');
-const isFoodStrict = (h: string) => has(h, 'comid', 'comer');
-const isDrinkStrict = (h: string) => has(h, 'bebid', 'beber');
-
 /**
  * O microfone ouve a voz do próprio app: decide se o que foi ouvido vale
  * como comando do cliente ou se é só o eco da voz do app. Puro: dá para
@@ -96,7 +88,7 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
   switch (phase) {
     case 'reading': {
       // A fala do prato nunca tem essas palavras — qualquer uma delas é o cliente.
-      if (cmd('pula', 'pular', 'quero', 'volta', 'repete', 'pausa', 'pausar') || isFoodStrict(h) || isDrinkStrict(h)) return true;
+      if (cmd('pula', 'pular', 'quero', 'volta', 'repete', 'comida', 'bebida')) return true;
       // "parar"/"para" do cliente x o eco "Para 2 pessoas" do app: o eco é
       // sempre "para + número + pessoas" — o comando nunca tem número.
       if (h.includes('parar')) return true;
@@ -110,9 +102,9 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
       // era bloqueado e o "COMIDA, COMIDA, COMIDA" não fazia nada.
       const words = h.split(/\s+/).filter(Boolean);
       const count = (w: string) => words.filter((x) => x === w).length;
-      if (count('comida') > 1 || count('bebida') > 1) return isFood(h) || isDrink(h);
+      if (count('comida') > 1 || count('bebida') > 1) return cmd('comida', 'bebida');
       if (bothFoodDrink) return false; // eco puro da pergunta
-      return isFood(h) || isDrink(h);
+      return cmd('comida', 'bebida');
     }
     case 'welcome':
     case 'afterList':
@@ -122,7 +114,7 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
     case 'waiting':
       return cmd('comecar', 'iniciar');
     case 'paused':
-      return cmd('continuar', 'continua', 'segue', 'seguir', 'retoma', 'retomar');
+      return cmd('continuar', 'continua');
     case 'idle':
     default:
       return cmd('me fale');
@@ -247,10 +239,10 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
     }
 
     case 'choice': {
-      if (isFood(h)) return startList(menu, 'food');
-      if (isDrink(h)) return startList(menu, 'drink');
+      if (has(h, 'comida', 'comer', 'prato')) return startList(menu, 'food');
+      if (has(h, 'bebida', 'beber', 'drink')) return startList(menu, 'drink');
       const fails = step.fails + 1;
-      if (fails >= 3) return { say: IDLE_TEXT, step: { phase: 'idle', list: null, index: 0, offered: null, held: false, fails: 0 }, listen: true };
+      if (fails >= 2) return { say: IDLE_TEXT, step: { phase: 'idle', list: null, index: 0, offered: null, held: false, fails: 0 }, listen: true };
       return { say: 'Não entendi. Comida ou bebida?', step: { ...step, fails }, listen: true };
     }
 
@@ -286,9 +278,13 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
           listen: true,
         };
       }
-      if (has(h, 'para', 'parar', 'pausa', 'pausar', 'espera', 'segura')) {
-        // Para de falar e guarda o prato; "continuar" retoma dele.
-        return { say: '', step: pauseStep(step), listen: true };
+      if (has(h, 'para', 'parar', 'espera', 'segura')) {
+        if (!current) return { say: '', step, listen: true };
+        return {
+          say: itemGuideSpeech(current.item, current.category),
+          step: { ...step, held: true, fails: 0 },
+          listen: true,
+        };
       }
       if (has(h, 'repete', 'de novo', 'novamente')) {
         if (!current) return { say: '', step, listen: true };
@@ -297,7 +293,7 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
       // Trocar de lista no meio da leitura pede confirmação primeiro: o
       // cliente pode já ter escolhido o prato e só quer pular para a outra
       // lista, sem ouvir o resto. "Não" volta para o prato onde parou.
-      if (isDrinkStrict(h)) {
+      if (has(h, 'bebida', 'beber')) {
         if (step.list === 'food') {
           return {
             say: 'Posso falar cardápio de Bebidas?',
@@ -307,7 +303,7 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
         }
         return startList(menu, 'drink');
       }
-      if (isFoodStrict(h)) {
+      if (has(h, 'comida', 'comer')) {
         if (step.list === 'drink') {
           return {
             say: 'Posso falar cardápio de Comidas?',
@@ -364,7 +360,7 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
 
     case 'paused': {
       // Ligação atendida no meio do cardápio: "continuar" volta de onde parou.
-      if (has(h, 'continuar', 'continua', 'segue', 'seguir', 'retoma', 'retomar')) {
+      if (has(h, 'continuar', 'continua', 'pode continuar')) {
         const prev = step.prevPhase;
         if (prev === 'reading') return resumeReading(menu, step);
         if (prev === 'choice') {
@@ -392,19 +388,4 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
       return { say: '', step, listen: true };
     }
   }
-}
-
-/**
- * O Chrome devolve várias interpretações para o que o cliente falou.
- * Escolhe a primeira que vale como comando naquela fase; se nenhuma vale,
- * usa a primeira que passa no filtro de eco (aí o app diz "não entendi").
- * Puro: dá para testar sem navegador.
- */
-export function pickHeard(menu: Menu, step: GuideStep, alts: string[], speaking: boolean): string | null {
-  const ok = alts.filter((a) => a.trim() && shouldFeed(a, speaking, step.phase));
-  for (const a of ok) {
-    const res = decide(menu, step, a);
-    if (res.say !== '' || res.step !== step) return a.trim();
-  }
-  return ok[0]?.trim() ?? null;
 }

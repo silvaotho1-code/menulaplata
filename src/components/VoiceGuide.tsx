@@ -8,7 +8,6 @@ import {
   guideList,
   initialStep,
   pauseStep,
-  pickHeard,
   shouldFeed,
   type GuideStep,
 } from '@/lib/voiceGuide';
@@ -17,8 +16,7 @@ type SR = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((e: { results: { length: number; [i: number]: { length: number; [j: number]: { transcript: string } } }; resultIndex: number }) => void) | null;
+  onresult: ((e: { results: { length: number; [i: number]: { [j: number]: { transcript: string } } }; resultIndex: number }) => void) | null;
   onstart: (() => void) | null;
   onend: (() => void) | null;
   onerror: ((e: { error: string }) => void) | null;
@@ -35,7 +33,6 @@ function createRecognition(): SR | null {
   r.lang = 'pt-BR';
   r.continuous = true;
   r.interimResults = false;
-  r.maxAlternatives = 5; // várias interpretações: ajuda muito em palavras curtas (comida/bebida)
   return r;
 }
 
@@ -180,6 +177,20 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     [menu, onReadingItem, speak, startListening],
   );
 
+  const feed = useCallback(
+    (text: string) => {
+      clearTimer();
+      apply(decide(menu, stepRef.current, text));
+    },
+    [apply, menu],
+  );
+
+  // O `feed` muda quando o menu muda (ex.: a nuvem carregou): o
+  // reconhecimento guarda o `feed` da hora em que ligou — sem o ref, o
+  // guia decidia com o cardápio velho depois que a nuvem chegava.
+  const feedRef = useRef(feed);
+  feedRef.current = feed;
+
   const stopAll = useCallback(() => {
     activeRef.current = false;
     setActive(false);
@@ -218,20 +229,6 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     setStatus('Pausado. Fale "continuar" ou toque em Continuar.');
   }, [onReadingItem]);
 
-  const feed = useCallback(
-    (text: string) => {
-      clearTimer();
-      const res = decide(menu, stepRef.current, text);
-      // "Parar" no meio da leitura: silencia a voz na hora e guarda o prato.
-      if (res.step.phase === 'paused' && stepRef.current.phase === 'reading') {
-        pauseGuide();
-        return;
-      }
-      apply(res);
-    },
-    [apply, menu, pauseGuide],
-  );
-
   // Quando o celular sai do app (ex.: atender uma ligação), o guia pausa
   // sozinho — quando desligar, é só falar "continuar" ou tocar em Continuar.
   useEffect(() => {
@@ -247,6 +244,12 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     };
   }, [pauseGuide]);
 
+  // O `start` muda quando o menu muda (a nuvem carregou): a abertura
+  // automática dependia dele e, quando ele mudava, a limpeza do efeito
+  // cancelava o temporizador e o guia nunca ligava ("desligado"). Sem o
+  // ref, o `start` é guardado e a abertura roda uma vez só, com o `start`
+  // mais novo na hora de ligar.
+  const startRef = useRef<() => void>(() => {});
   const start = useCallback(() => {
     if (activeRef.current) return;
     activeRef.current = true;
@@ -264,15 +267,12 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
       sr.onstart = () => { listeningRef.current = true; setListening(true); };
       sr.onresult = (e) => {
         const r = e.results[e.results.length - 1];
-        const alts: string[] = [];
-        for (let i = 0; i < r.length; i++) {
-          const t = r[i]?.transcript;
-          if (t && t.trim()) alts.push(t);
-        }
+        const text = r[0]?.transcript || '';
+        if (!text.trim()) return;
         // Enquanto o app fala, o microfone ouve a voz do próprio app:
         // só passa o que pode ser comando do cliente naquela fase.
-        const heard = pickHeard(menu, stepRef.current, alts, speakingRef.current);
-        if (heard) feed(heard);
+        if (!shouldFeed(text, speakingRef.current, stepRef.current.phase)) return;
+        feedRef.current(text.trim());
       };
       sr.onend = () => {
         listeningRef.current = false;
@@ -305,15 +305,18 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     }
     // Não fala nada ainda: espera o cliente dizer "Começar".
     setStatus('Diga "Começar" para ouvir o cardápio.');
-  }, [feed, menu, startListening, stopAll, startWatchdog]);
+  }, [feed, startListening, stopAll, startWatchdog]);
+  startRef.current = start;
 
   // Liga o microfone sozinho quando a tela do cliente abre (o QR já caiu direto aqui).
+  // Roda uma vez só: se dependesse do `start` (que muda quando o menu
+  // muda), a limpeza cancelava o temporizador e o guia nunca ligava.
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
-    const t = window.setTimeout(() => start(), 800);
+    const t = window.setTimeout(() => startRef.current(), 800);
     return () => window.clearTimeout(t);
-  }, [start]);
+  }, []);
 
   useEffect(
     () => () => {
@@ -405,7 +408,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
               <button onClick={() => tap('quero')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Quero esse</button>
               <button onClick={() => tap('pula')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Pular</button>
               <button onClick={() => tap('volta')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Voltar</button>
-              <button onClick={() => tap('para')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Parar</button>
+              <button onClick={() => tap('para')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Parar aqui</button>
               <button onClick={() => tap('repete')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Repetir</button>
             </>
           )}
@@ -427,7 +430,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
         </div>
       )}
 
-      {(noMic || micDenied) && active && (
+      {(noMic || micDenied) && (
         <p className="mt-3 text-sm leading-snug opacity-80">
           {noMic
             ? 'Este aparelho não entende voz (use o Chrome no Android). Os botões acima funcionam do mesmo jeito.'

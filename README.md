@@ -18,7 +18,8 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   sem parar (nome, descrição/quantidade, valor e tempo de preparo — ex.:
   "Kibe. 5 unidades. 30 reais."; com dois preços: "Para 2 pessoas, 400g,
   135 reais. Para 4 pessoas, 650g, 175 reais."). Comandos: **"pula"** (próximo — "pular", "passa" e "passar" também valem),
-  **"volta"** (volta um prato e fica repetindo só ele), **"para"** / **"parar"** (a voz silencia na hora e guarda o prato; **"continuar"** retoma dele), **"repete"**, **"quero"**
+  **"volta"** (volta um prato e fica repetindo só ele), **"para"** (fica
+  repetindo o prato atual, sem ir para frente), **"repete"**, **"quero"**
   (escolheu o prato → pergunta "Posso falar Bebida?" e continua igual com
   as bebidas). Nas perguntas ("Comida ou bebida?", "Posso falar o cardápio?"),
   "Comida", "Bebida" e "Sim" valem mesmo enquanto o app ainda está falando
@@ -40,7 +41,12 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   mesmo no meio do prato (o filtro de eco não confunde o "parar" do
   cliente com o "Para 2 pessoas" da voz do app), e o microfone é religado
   sozinho a cada 1,5 s mesmo enquanto o app está falando, para o cliente
-  conseguir interromper no meio de um prato longo. A voz do app é baixa
+  conseguir interromper no meio de um prato longo. O guia liga sozinho
+  quando a tela do cliente abre (o QR já cai direto aqui) — a abertura
+  roda uma vez só, mesmo que o menu da nuvem chegue depois e mude a tela,
+  para o temporizador não ser cancelado e o guia ficar desligado. Se o
+  microfone não for permitido, a porta mostra o motivo e o botão do
+  microfone tenta de novo. A voz do app é baixa
   (volume 0.5) para o microfone ouvir o cliente por cima da voz do app —
   o "Pular" no meio da fala não funcionava porque o microfone ouvia a voz
   do app (alto-falante do lado do microfone) e não a voz do cliente; deixe
