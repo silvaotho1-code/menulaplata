@@ -1,0 +1,51 @@
+import { useEffect, useState } from 'react';
+import MenuView from '@/components/MenuView';
+import Owner from '@/components/Owner';
+import Splash from '@/components/Splash';
+import AltMenu from '@/components/AltMenu';
+import type { Menu } from '@/lib/types';
+import { decodeMenu, loadMenu, saveMenu } from '@/lib/store';
+
+const useHash = () => {
+  const [h, setH] = useState(window.location.hash);
+  useEffect(() => {
+    const f = () => setH(window.location.hash);
+    window.addEventListener('hashchange', f);
+    return () => window.removeEventListener('hashchange', f);
+  }, []);
+  return h;
+};
+
+function SharedMenu({ code }: { code: string }) {
+  const [menu, setMenu] = useState<Menu | null | undefined>(undefined);
+  const [mode, setMode] = useState<'splash' | 'menu' | 'alt'>('splash');
+  useEffect(() => { decodeMenu(code).then(setMenu); }, [code]);
+  if (menu === undefined) return <div className="grid min-h-screen place-items-center bg-stone-950 text-stone-300">Carregando cardápio…</div>;
+  if (menu === null) return <div className="grid min-h-screen place-items-center bg-stone-950 p-8 text-center text-stone-300">Não foi possível abrir este cardápio. Peça um novo QR Code ao restaurante.</div>;
+  if (mode === 'splash') return <Splash menu={menu} onStart={() => setMode('menu')} onAlt={() => setMode('alt')} />;
+  if (mode === 'alt') return <AltMenu menu={menu} onExit={() => setMode('menu')} />;
+  return <MenuView menu={menu} />;
+}
+
+export default function App() {
+  const hash = useHash();
+  const [menu, setMenu] = useState<Menu>(loadMenu);
+  const [intro, setIntro] = useState<'splash' | 'app' | 'alt'>('splash');
+  useEffect(() => saveMenu(menu), [menu]);
+
+  // Tela inicial ao abrir o app: COMEÇAR (quem enxerga) ou dois toques (menu alternativo)
+  const isRoot = hash === '' || hash === '#' || hash === '#/';
+  if (isRoot && intro === 'splash') return <Splash menu={menu} onStart={() => setIntro('app')} onAlt={() => setIntro('alt')} />;
+  if (isRoot && intro === 'alt') return <AltMenu menu={menu} onExit={() => setIntro('app')} />;
+
+  if (hash.startsWith('#/c/') || hash === '#/c') return <SharedMenu code={hash.slice(4)} />;
+  if (hash === '#/preview') {
+    return (
+      <>
+        <MenuView menu={menu} />
+        <a href="#/" className="fixed right-3 top-3 z-20 rounded-full bg-black/80 px-4 py-2 text-sm font-semibold text-white">← Voltar ao painel</a>
+      </>
+    );
+  }
+  return <Owner menu={menu} setMenu={setMenu} />;
+}
