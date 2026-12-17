@@ -39,6 +39,9 @@ export default function App() {
   // "Cadastrar" mesmo já existindo administrador — cadastrar de novo
   // apagava a senha antiga na nuvem. Sem Supabase não há o que esperar.
   const [cloudReady, setCloudReady] = useState(!supabaseConfigured);
+  // A nuvem não respondeu na abertura: a senha pode já existir lá e o
+  // menu local (sem senha, na anônima) não pode dizer que não há ninguém.
+  const [cloudError, setCloudError] = useState(false);
   const menuRef = useRef(menu);
   menuRef.current = menu;
   useEffect(() => saveMenu(menu), [menu]);
@@ -52,9 +55,12 @@ export default function App() {
   // sempre, mesmo com tudo certo.
   useEffect(() => {
     let alive = true;
+    let loadError = false;
     loadMenuFromCloud()
-      .then((cloud) => {
+      .then(({ menu: cloud, error }) => {
         if (!alive) return;
+        loadError = error;
+        setCloudError(error);
         if (cloud) {
           if (getCloudUpdatedAt() >= loadMenuUpdatedAt()) setMenu(cloud);
         }
@@ -63,7 +69,11 @@ export default function App() {
         markCloudHydrated();
         if (alive) {
           setCloudReady(true);
-          saveMenu(menuRef.current);
+          // Não apaga a nuvem quando ela não respondeu: salvar o menu local
+          // (sem senha, na anônima) por cima apagaria a senha que já existe
+          // lá. Sem erro, salva normal (seed na primeira abertura ou o
+          // menu local mais novo).
+          if (!loadError) saveMenu(menuRef.current);
         }
       });
     return () => {
@@ -95,5 +105,5 @@ export default function App() {
     return <div className="grid min-h-screen place-items-center bg-stone-950 text-stone-300">Carregando…</div>;
   }
   if (adminOk) return <Owner menu={menu} setMenu={setMenu} onLock={() => setAdminOk(false)} />;
-  return <AdminGate menu={menu} setMenu={setMenu} onUnlock={() => setAdminOk(true)} />;
+  return <AdminGate menu={menu} setMenu={setMenu} onUnlock={() => setAdminOk(true)} cloudError={cloudError} />;
 }

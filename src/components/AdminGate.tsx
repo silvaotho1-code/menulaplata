@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { Lock, LogIn, UserPlus } from 'lucide-react';
 import type { Menu } from '@/lib/types';
 import { genSalt, hasAdminPassword, hashPassword, setAdminSession, verifyPassword } from '@/lib/adminAuth';
-import { loadMenuFromCloud } from '@/lib/store';
+import { loadMenuFromCloud, saveMenuToCloud } from '@/lib/store';
+import { supabaseConfigured } from '@/lib/supabase';
 
 const field = 'w-full rounded-lg border border-white/15 bg-white/5 px-3 py-3 text-white placeholder-white/40 focus:border-orange-400 focus:outline-none';
 
 type Mode = 'menu' | 'login' | 'register';
 
 /** Porta do painel do dono: "Entre e Cadastre" — só pode 1 administrador. */
-export default function AdminGate({ menu, setMenu, onUnlock }: { menu: Menu; setMenu: (m: Menu) => void; onUnlock: () => void }) {
+export default function AdminGate({ menu, setMenu, onUnlock, cloudError }: { menu: Menu; setMenu: (m: Menu) => void; onUnlock: () => void; cloudError?: boolean }) {
   const registered = hasAdminPassword(menu);
   const [mode, setMode] = useState<Mode>('menu');
   const [pass, setPass] = useState('');
@@ -27,7 +28,12 @@ export default function AdminGate({ menu, setMenu, onUnlock }: { menu: Menu; set
       // Confere na nuvem antes de criar: numa janela anônima ou noutro
       // aparelho o menu local ainda não tem a senha, mas a nuvem tem —
       // criar outra apagaria a senha que já existe.
-      const cloud = await loadMenuFromCloud();
+      const { menu: cloud, error } = await loadMenuFromCloud();
+      // A nuvem não respondeu: não dá para saber se já existe senha — não
+      // cria outra para não apagar a que já existe.
+      if (error) {
+        return setErr('Não consegui falar com a nuvem agora. Verifique a internet e tente de novo — não criei outra senha para não apagar a que já existe.');
+      }
       if (cloud && hasAdminPassword(cloud)) {
         setMenu(cloud);
         setMode('login');
@@ -36,7 +42,17 @@ export default function AdminGate({ menu, setMenu, onUnlock }: { menu: Menu; set
       }
       const salt = genSalt();
       const hash = await hashPassword(pass, salt);
-      setMenu({ ...menu, adminSalt: salt, adminPassHash: hash });
+      const base = cloud ?? menu;
+      const next = { ...base, adminSalt: salt, adminPassHash: hash };
+      // Guarda na nuvem e só vale se guardar lá: sem isso a senha só existe
+      // neste aparelho e a anônima pede para criar outra de novo.
+      if (supabaseConfigured) {
+        const saved = await saveMenuToCloud(next);
+        if (!saved) {
+          return setErr('Não consegui guardar a senha na nuvem. Verifique a internet e tente de novo.');
+        }
+      }
+      setMenu(next);
       setAdminSession();
       onUnlock();
     } catch {
@@ -73,17 +89,31 @@ export default function AdminGate({ menu, setMenu, onUnlock }: { menu: Menu; set
 
         {mode === 'menu' && (
           <div className="space-y-3">
-            <button onClick={() => { setMode('login'); setErr(''); setPass(''); }}
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-orange-600 py-3.5 font-bold text-white">
-              <LogIn size={18} /> Entrar
-            </button>
-            <button
-              onClick={() => { if (!registered) { setMode('register'); setErr(''); setPass(''); setPass2(''); } }}
-              disabled={registered}
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-orange-500/60 py-3.5 font-bold text-orange-400 disabled:opacity-40">
-              <UserPlus size={18} /> Cadastrar
-            </button>
-            {registered && <p className="text-center text-sm text-stone-400">Já existe um administrador cadastrado.</p>}
+            {cloudError && !registered ? (
+              <>
+                <p className="rounded-lg bg-yellow-500/10 p-3 text-sm text-yellow-200">
+                  Não consegui falar com a nuvem agora. A senha pode já existir — recarregue a página antes de criar outra.
+                </p>
+                <button onClick={() => window.location.reload()}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-orange-600 py-3.5 font-bold text-white">
+                  Recarregar a página
+                </button>
+              </>
+            ) : (
+              <>
+                <button onClick={() => { setMode('login'); setErr(''); setPass(''); }}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-orange-600 py-3.5 font-bold text-white">
+                  <LogIn size={18} /> Entrar
+                </button>
+                <button
+                  onClick={() => { if (!registered) { setMode('register'); setErr(''); setPass(''); setPass2(''); } }}
+                  disabled={registered}
+                  className="flex w-full items-center justify-center gap-2 rounded-full border border-orange-500/60 py-3.5 font-bold text-orange-400 disabled:opacity-40">
+                  <UserPlus size={18} /> Cadastrar
+                </button>
+                {registered && <p className="text-center text-sm text-stone-400">Já existe um administrador cadastrado.</p>}
+              </>
+            )}
           </div>
         )}
 

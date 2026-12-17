@@ -62,24 +62,38 @@ export function saveMenu(m: Menu) {
     localStorage.setItem(KEY_TS, String(Date.now()));
   } catch { /* ignora */ }
   if (!supabaseConfigured || !supabase || !cloudHydrated) return;
-  const client = supabase;
-  client
-    .from('menus')
-    .upsert(
-      { slug: MENU_SLUG, data: m, updated_at: new Date().toISOString() },
-      { onConflict: 'slug' },
-    )
-    .abortSignal(AbortSignal.timeout(8000)) // rede morta não pode travar o app
-    // .then do PostgREST devolve PromiseLike (sem .catch): o erro vai no 2º argumento.
-    .then(
-      ({ error }) => setCloudStatus(error ? 'error' : 'ok'),
-      () => setCloudStatus('error'),
-    );
+  // Dispara e esquece: o erro só muda o selo (veja saveMenuToCloud).
+  saveMenuToCloud(m);
 }
 
-/** Busca o menu da nuvem (slug 'la-plata') ou null quando não há / falha. */
-export async function loadMenuFromCloud(): Promise<Menu | null> {
-  if (!supabaseConfigured || !supabase) return null;
+/** Grava o menu na nuvem e diz se guardou (para a senha: só vale se guardar lá). */
+export async function saveMenuToCloud(m: Menu): Promise<boolean> {
+  if (!supabaseConfigured || !supabase) return false;
+  try {
+    const { error } = await supabase
+      .from('menus')
+      .upsert(
+        { slug: MENU_SLUG, data: m, updated_at: new Date().toISOString() },
+        { onConflict: 'slug' },
+      )
+      .abortSignal(AbortSignal.timeout(8000));
+    setCloudStatus(error ? 'error' : 'ok');
+    return !error;
+  } catch {
+    setCloudStatus('error');
+    return false;
+  }
+}
+
+/**
+ * Busca o menu da nuvem (slug 'la-plata'). `error` diz se a nuvem não
+ * respondeu — diferente de "não há menu" (tabela vazia, primeira abertura).
+ * Quem chama precisa distinguir: se a nuvem falhou, NÃO se pode salvar o
+ * menu local por cima dela (na anônima o local não tem a senha e apagaria
+ * a senha que já existe na nuvem).
+ */
+export async function loadMenuFromCloud(): Promise<{ menu: Menu | null; error: boolean }> {
+  if (!supabaseConfigured || !supabase) return { menu: null, error: false };
   try {
     const { data, error } = await supabase
       .from('menus')
@@ -89,23 +103,23 @@ export async function loadMenuFromCloud(): Promise<Menu | null> {
       .maybeSingle();
     if (error) {
       setCloudStatus('error');
-      return null;
+      return { menu: null, error: true };
     }
     // Tabela vazia (primeira abertura): não é erro — o App grava o menu
     // na nuvem logo depois (seed) e o selo vira Online.
-    if (!data) return null;
+    if (!data) return { menu: null, error: false };
     const row = data as { data: unknown; updated_at: string };
     const m = row.data as Menu;
     if (!m || typeof m !== 'object' || !Array.isArray(m.categories)) {
       setCloudStatus('error');
-      return null;
+      return { menu: null, error: true };
     }
     cloudUpdatedAt = Date.parse(row.updated_at) || 0;
     setCloudStatus('ok');
-    return m;
+    return { menu: m, error: false };
   } catch {
     setCloudStatus('error');
-    return null;
+    return { menu: null, error: true };
   }
 }
 export const loadBase = () => {
