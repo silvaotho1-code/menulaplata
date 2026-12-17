@@ -18,8 +18,7 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   sem parar (nome, descrição/quantidade, valor e tempo de preparo — ex.:
   "Kibe. 5 unidades. 30 reais."; com dois preços: "Para 2 pessoas, 400g,
   135 reais. Para 4 pessoas, 650g, 175 reais."). Comandos: **"pula"** (próximo — "pular", "passa" e "passar" também valem),
-  **"volta"** (volta um prato e fica repetindo só ele), **"para"** (fica
-  repetindo o prato atual, sem ir para frente), **"repete"**, **"quero"**
+  **"volta"** (volta um prato e fica repetindo só ele), **"para"** / **"parar"** (a voz silencia na hora e guarda o prato; **"continuar"** retoma dele), **"repete"**, **"quero"**
   (escolheu o prato → pergunta "Posso falar Bebida?" e continua igual com
   as bebidas). Nas perguntas ("Comida ou bebida?", "Posso falar o cardápio?"),
   "Comida", "Bebida" e "Sim" valem mesmo enquanto o app ainda está falando
