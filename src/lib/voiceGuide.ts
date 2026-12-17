@@ -51,17 +51,17 @@ export function welcomeText(menu: Menu) {
 function prepSpeech(i: Item): string {
   if (i.prepTime === undefined) return '';
   if (i.prepTime === 0) return 'Pronta na hora.';
-  return `Tempo ${i.prepTime} ${i.prepTime === 1 ? 'minuto' : 'minutos'}.`;
+  return `${i.prepTime} ${i.prepTime === 1 ? 'minuto' : 'minutos'}.`;
 }
 
-/** O que o app fala de um item: nome, descrição (quantidade), valor e tempo de preparo. */
+/** O que o app fala de um item: nome, descrição (quantidade), valor e minutos de preparo. */
 export function itemGuideSpeech(i: Item, c: Category): string {
   const desc = i.desc ? (i.desc.endsWith('.') ? i.desc : i.desc + '.') : '';
   const price =
     i.price2 && c.labels
-      ? `${labelToSpeech(c.labels[0])}, ${priceToSpeech(i.price)}. ${labelToSpeech(c.labels[1])}, ${priceToSpeech(i.price2)}.`
+      ? `${labelToSpeech(c.labels[0])}, valor ${priceToSpeech(i.price)}. ${labelToSpeech(c.labels[1])}, valor ${priceToSpeech(i.price2)}.`
       : i.price > 0
-        ? `${priceToSpeech(i.price)}.`
+        ? `Valor ${priceToSpeech(i.price)}.`
         : '';
   return [i.name + '.', desc, price, prepSpeech(i)].filter(Boolean).join(' ');
 }
@@ -80,6 +80,20 @@ const isFood = (h: string) => has(h, 'comid', 'comer', 'prato', 'almoco', 'refei
 const isDrink = (h: string) => has(h, 'bebid', 'beber', 'drink', 'suco');
 const isFoodStrict = (h: string) => has(h, 'comid', 'comer');
 const isDrinkStrict = (h: string) => has(h, 'bebid', 'beber');
+// "Pular" e parecidas que o Chrome costuma devolver (palavra inteira).
+const SKIP = /\b(pula|pular|pulo|pule|proximo|proxima|passa|passar)\b/g;
+const isSkip = (h: string) => h.search(SKIP) >= 0;
+
+/**
+ * "Pular" dito por cima da voz do app: vale já no resultado parcial, sem
+ * esperar o Chrome fechar a frase (com o app falando, ele demora ou não
+ * fecha). `spoken` é o texto do prato atual: palavra que o próprio app
+ * está falando (ex.: "uva passa") é eco, não comando.
+ */
+export function heardSkip(alts: string[], spoken: string): boolean {
+  const own = new Set(norm(spoken).match(SKIP) ?? []);
+  return alts.some((a) => (norm(a).match(SKIP) ?? []).some((w) => !own.has(w)));
+}
 
 /**
  * O microfone ouve a voz do próprio app: decide se o que foi ouvido vale
@@ -96,7 +110,7 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
   switch (phase) {
     case 'reading': {
       // A fala do prato nunca tem essas palavras — qualquer uma delas é o cliente.
-      if (cmd('pula', 'pular', 'quero', 'volta', 'repete', 'pausa', 'pausar') || isFoodStrict(h) || isDrinkStrict(h)) return true;
+      if (isSkip(h) || cmd('quero', 'volta', 'repete', 'pausa', 'pausar') || isFoodStrict(h) || isDrinkStrict(h)) return true;
       // "parar"/"para" do cliente x o eco "Para 2 pessoas" do app: o eco é
       // sempre "para + número + pessoas" — o comando nunca tem número.
       if (h.includes('parar')) return true;
@@ -273,7 +287,7 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
           listen: true,
         };
       }
-      if (has(h, 'pula', 'pular', 'proximo', 'proxima', 'passa', 'passar', 'outro')) {
+      if (isSkip(h) || has(h, 'outro')) {
         return advance(menu, { ...step, held: false });
       }
       if (has(h, 'volta', 'voltar', 'anterior')) {

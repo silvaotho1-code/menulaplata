@@ -6,6 +6,8 @@ import {
   advance,
   decide,
   guideList,
+  heardSkip,
+  itemGuideSpeech,
   initialStep,
   loadGuideStep,
   pauseStep,
@@ -227,8 +229,9 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
 
   const feed = useCallback(
     (text: string) => {
-      clearTimer();
       const res = decide(menu, stepRef.current, text);
+      if (!res.say && res.step === stepRef.current) return; // nada a fazer
+      clearTimer();
       // "Parar" no meio da leitura: silencia a voz na hora e guarda o prato.
       if (res.step.phase === 'paused' && stepRef.current.phase === 'reading') {
         pauseGuide();
@@ -306,6 +309,17 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
         // Respostas curtas valem na hora, sem esperar o Chrome fechar a frase
         // (era isso que exigia falar "comida" alto e mais de uma vez).
         const quick = phase === 'waiting' || phase === 'welcome' || phase === 'choice' || phase === 'afterList' || phase === 'confirmSwitch' || phase === 'paused';
+        if (phase === 'reading' && stepRef.current.list) {
+          const it = guideList(menuRef.current, stepRef.current.list)[stepRef.current.index];
+          if (it && heardSkip(alts, itemGuideSpeech(it.item, it.category))) {
+            handledIdx.current = idx;
+            feedRef.current('pular');
+            // Recomeça a escuta: sem isso o próximo "pular" caía na mesma
+            // frase (já tratada) e era ignorado.
+            sr.abort();
+            return;
+          }
+        }
         if (!r.isFinal && !quick) return;
         const heardCmd = pickHeard(menuRef.current, stepRef.current, alts, speakingRef.current, !r.isFinal);
         if (heardCmd) {

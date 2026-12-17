@@ -82,8 +82,8 @@ import type { Category, Item } from './types';
 
 function itemPrice(i: Item, c: Category) {
   return i.price2 && c.labels
-    ? `${labelToSpeech(c.labels[0])}, ${priceToSpeech(i.price)}. ${labelToSpeech(c.labels[1])}, ${priceToSpeech(i.price2)}.`
-    : i.price > 0 ? `Preço: ${priceToSpeech(i.price)}.` : '';
+    ? `${labelToSpeech(c.labels[0])}, valor ${priceToSpeech(i.price)}. ${labelToSpeech(c.labels[1])}, valor ${priceToSpeech(i.price2)}.`
+    : i.price > 0 ? `Valor ${priceToSpeech(i.price)}.` : '';
 }
 
 /** Partes narradas de um prato: nome, descrição, preço (partes curtas permitem interromper). */

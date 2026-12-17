@@ -16,8 +16,8 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   Posso falar o cardápio?"**. Só **"Sim"** vale como resposta (o app se
   ouvia perguntando e avançava sozinho). "Sim" → "Comida ou bebida?" → lê os pratos um atrás do outro,
   sem parar (nome, descrição/quantidade, valor e tempo de preparo — ex.:
-  "Kibe. 5 unidades. 30 reais."; com dois preços: "Para 2 pessoas, 400g,
-  135 reais. Para 4 pessoas, 650g, 175 reais."). Comandos: **"pula"** (próximo — "pular", "passa" e "passar" também valem),
+  "Kibe. 5 unidades. Valor 30."; com dois preços: "Duas pessoas, 400 gramas,
+  valor 135. Quatro pessoas, 650 gramas, valor 175."). Comandos: **"pula"** (próximo — "pular", "passa" e "passar" também valem),
   **"volta"** (volta um prato e fica repetindo só ele), **"para"** / **"parar"** (a voz silencia na hora e guarda o prato; **"continuar"** retoma dele). O guia lembra onde parou (até fechar a aba, por 30 min): se o Chrome recarregar a página ao sair e voltar, ele volta em pausa no mesmo ponto e o "continuar" segue de lá. Respostas curtas (sim, não, comida, bebida) valem assim que o Chrome ouve, e a tela mostra "Ouvi: ..." com o que o microfone entendeu, **"repete"**, **"quero"**
   (escolheu o prato → pergunta "Posso falar Bebida?" e continua igual com
   as bebidas). Nas perguntas ("Comida ou bebida?", "Posso falar o cardápio?"),
@@ -50,9 +50,9 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   o "Pular" no meio da fala não funcionava porque o microfone ouvia a voz
   do app (alto-falante do lado do microfone) e não a voz do cliente; deixe
   o volume de mídia do celular no meio, não no máximo. A fala do guia é curta: sem
-  "Para", sem "reais" e sem "Tempo de preparo" — ex.: "Ancho. Contra filé
-  com gordura entremeada. Duas pessoas, 400 gramas, 135. Quatro pessoas,
-  650 gramas, 175. Tempo 30 minutos." ("Pronta na hora" continua quando o
+  "Para 2 pessoas", sem "reais" e sem a palavra "Tempo" — ex.: "Ancho. Contra filé
+  com gordura entremeada. Duas pessoas, 400 gramas, valor 135. Quatro pessoas,
+  650 gramas, valor 175. 30 minutos." ("Pronta na hora" continua quando o
   tempo é 0.) No meio da leitura, falar
   "bebida" (ou "comida" no meio das bebidas) não troca de lista na hora:
   o app pergunta "Posso falar cardápio de Bebidas?" — "Sim" começa a outra
