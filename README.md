@@ -18,7 +18,7 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   sem parar (nome, descrição/quantidade, valor e tempo de preparo — ex.:
   "Kibe. 5 unidades. 30 reais."; com dois preços: "Para 2 pessoas, 400g,
   135 reais. Para 4 pessoas, 650g, 175 reais."). Comandos: **"pula"** (próximo — "pular", "passa" e "passar" também valem),
-  **"volta"** (volta um prato e fica repetindo só ele), **"para"** / **"parar"** (a voz silencia na hora e guarda o prato; **"continuar"** retoma dele), **"repete"**, **"quero"**
+  **"volta"** (volta um prato e fica repetindo só ele), **"para"** / **"parar"** (a voz silencia na hora e guarda o prato; **"continuar"** retoma dele). O guia lembra onde parou (até fechar a aba, por 30 min): se o Chrome recarregar a página ao sair e voltar, ele volta em pausa no mesmo ponto e o "continuar" segue de lá. Respostas curtas (sim, não, comida, bebida) valem assim que o Chrome ouve, e a tela mostra "Ouvi: ..." com o que o microfone entendeu, **"repete"**, **"quero"**
   (escolheu o prato → pergunta "Posso falar Bebida?" e continua igual com
   as bebidas). Nas perguntas ("Comida ou bebida?", "Posso falar o cardápio?"),
   "Comida", "Bebida" e "Sim" valem mesmo enquanto o app ainda está falando
@@ -70,7 +70,7 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   neste aparelho e a anônima pede para criar outra de novo. A senha é
   carregada da nuvem em todo aparelho: o app não regrava o menu na
   abertura (isso marcava "agora" como última atualização e a nuvem
-  parecia velha, então o celular nunca carregava a senha).
+  parecia velha, então o celular nunca carregava a senha). Também o menu que acabou de vir da nuvem não é regravado nela (só fica guardado no aparelho): antes, num aparelho novo, o cardápio padrão podia ser gravado por cima do cardápio e da senha do dono.
   O tempo de preparo de cada item é editável no
   painel do dono (0 = pronta na hora).
 - **Painel do dono (Owner)** — editar pratos, preços e categorias, e gerar

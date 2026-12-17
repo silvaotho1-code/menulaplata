@@ -122,7 +122,7 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
     case 'waiting':
       return cmd('comecar', 'iniciar');
     case 'paused':
-      return cmd('continuar', 'continua', 'segue', 'seguir', 'retoma', 'retomar');
+      return cmd('continu', 'segue', 'seguir', 'retoma', 'retomar', 'prosseguir', 'comecar', 'comeca');
     case 'idle':
     default:
       return cmd('me fale');
@@ -364,7 +364,7 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
 
     case 'paused': {
       // Ligação atendida no meio do cardápio: "continuar" volta de onde parou.
-      if (has(h, 'continuar', 'continua', 'segue', 'seguir', 'retoma', 'retomar')) {
+      if (has(h, 'continu', 'segue', 'seguir', 'retoma', 'retomar', 'prosseguir', 'comecar', 'comeca')) {
         const prev = step.prevPhase;
         if (prev === 'reading') return resumeReading(menu, step);
         if (prev === 'choice') {
@@ -400,11 +400,41 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
  * usa a primeira que passa no filtro de eco (aí o app diz "não entendi").
  * Puro: dá para testar sem navegador.
  */
-export function pickHeard(menu: Menu, step: GuideStep, alts: string[], speaking: boolean): string | null {
+export function pickHeard(menu: Menu, step: GuideStep, alts: string[], speaking: boolean, onlyUnderstood = false): string | null {
   const ok = alts.filter((a) => a.trim() && shouldFeed(a, speaking, step.phase));
   for (const a of ok) {
     const res = decide(menu, step, a);
     if (res.say !== '' || res.step !== step) return a.trim();
   }
-  return ok[0]?.trim() ?? null;
+  return onlyUnderstood ? null : ok[0]?.trim() ?? null;
+}
+
+/* ---------- Lembrar onde parou (a página pode ser recarregada ao sair e voltar) ---------- */
+
+const STEP_KEY = 'cardapio-guide-step';
+const STEP_TTL_MS = 30 * 60 * 1000; // depois de 30 min, começa do zero (outro cliente)
+const RESUMABLE: GuidePhase[] = ['reading', 'choice', 'welcome', 'afterList', 'confirmSwitch', 'paused'];
+
+/** Guarda o passo (só até fechar a aba). Fases de início/fim apagam o registro. */
+export function saveGuideStep(step: GuideStep): void {
+  try {
+    if (!RESUMABLE.includes(step.phase)) sessionStorage.removeItem(STEP_KEY);
+    else sessionStorage.setItem(STEP_KEY, JSON.stringify({ step, ts: Date.now() }));
+  } catch {
+    /* sem sessionStorage: só não lembra */
+  }
+}
+
+/** Passo guardado, já em pausa (o cliente fala "continuar" para voltar), ou null. */
+export function loadGuideStep(menu: Menu): GuideStep | null {
+  try {
+    const raw = sessionStorage.getItem(STEP_KEY);
+    if (!raw) return null;
+    const { step, ts } = JSON.parse(raw) as { step: GuideStep; ts: number };
+    if (!step || Date.now() - ts > STEP_TTL_MS || !RESUMABLE.includes(step.phase)) return null;
+    if (step.list && !guideList(menu, step.list)[step.index] && step.phase !== 'choice') return null;
+    return pauseStep(step);
+  } catch {
+    return null;
+  }
 }

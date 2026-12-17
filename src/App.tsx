@@ -7,7 +7,7 @@ import AltMenu from '@/components/AltMenu';
 import type { Menu } from '@/lib/types';
 import { isAdminSession } from '@/lib/adminAuth';
 import { supabaseConfigured } from '@/lib/supabase';
-import { decodeMenu, getCloudUpdatedAt, loadMenu, loadMenuFromCloud, loadMenuUpdatedAt, markCloudHydrated, saveMenu } from '@/lib/store';
+import { decodeMenu, getCloudUpdatedAt, loadMenu, loadMenuFromCloud, loadMenuUpdatedAt, markCloudHydrated, saveMenu, saveMenuLocalOnly } from '@/lib/store';
 
 const useHash = () => {
   const [h, setH] = useState(window.location.hash);
@@ -53,8 +53,17 @@ export default function App() {
   // pareceria velha e nunca seria carregada, e a senha não chegava no
   // celular nem na anônima. Só grava quando o menu muda de verdade.
   const firstMenuSave = useRef(true);
+  // O menu que acabou de vir da nuvem não volta para a nuvem: só fica
+  // guardado no aparelho. (Antes ele era regravado lá, e numa corrida o
+  // cardápio padrão do aparelho novo era gravado por cima, apagando a senha.)
+  const fromCloud = useRef(false);
   useEffect(() => {
     if (firstMenuSave.current) { firstMenuSave.current = false; return; }
+    if (fromCloud.current) {
+      fromCloud.current = false;
+      saveMenuLocalOnly(menu, getCloudUpdatedAt());
+      return;
+    }
     saveMenu(menu);
   }, [menu]);
 
@@ -68,24 +77,30 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     let loadError = false;
+    let usedCloud = false;
     loadMenuFromCloud()
       .then(({ menu: cloud, error }) => {
         if (!alive) return;
         loadError = error;
         setCloudError(error);
         if (cloud) {
-          if (getCloudUpdatedAt() >= localTsRef.current) setMenu(cloud);
+          if (getCloudUpdatedAt() >= localTsRef.current) {
+            usedCloud = true;
+            fromCloud.current = true;
+            setMenu(cloud);
+          }
         }
       })
       .finally(() => {
         markCloudHydrated();
         if (alive) {
           setCloudReady(true);
-          // Não apaga a nuvem quando ela não respondeu: salvar o menu local
-          // (sem senha, na anônima) por cima apagaria a senha que já existe
-          // lá. Sem erro, salva normal (seed na primeira abertura ou o
-          // menu local mais novo).
-          if (!loadError) saveMenu(menuRef.current);
+          // Só manda o menu local para a nuvem quando ele é o mais novo (edição
+          // feita sem internet) ou quando a nuvem está vazia (primeira abertura).
+          // Se o menu da nuvem foi usado, NÃO regrava: o menu local ainda é o
+          // velho/padrão neste instante e apagaria a senha que está lá. E se
+          // a nuvem não respondeu, também não grava por cima dela.
+          if (!loadError && !usedCloud) saveMenu(menuRef.current);
         }
       });
     return () => {

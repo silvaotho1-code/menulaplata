@@ -66,6 +66,18 @@ export function saveMenu(m: Menu) {
   saveMenuToCloud(m);
 }
 
+/**
+ * Guarda o menu só neste aparelho, SEM mandar para a nuvem. Usado quando o
+ * menu acabou de vir da nuvem: mandar de volta só serviria para trocar a
+ * hora de atualização (e, numa corrida, apagar a senha que está lá).
+ */
+export function saveMenuLocalOnly(m: Menu, ts: number = Date.now()) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(m));
+    localStorage.setItem(KEY_TS, String(ts));
+  } catch { /* ignora */ }
+}
+
 /** Grava o menu na nuvem e diz se guardou (para a senha: só vale se guardar lá). */
 export async function saveMenuToCloud(m: Menu): Promise<boolean> {
   if (!supabaseConfigured || !supabase) return false;

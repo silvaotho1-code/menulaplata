@@ -7,8 +7,10 @@ import {
   decide,
   guideList,
   initialStep,
+  loadGuideStep,
   pauseStep,
   pickHeard,
+  saveGuideStep,
   type GuideStep,
 } from '@/lib/voiceGuide';
 
@@ -17,7 +19,7 @@ type SR = {
   continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
-  onresult: ((e: { results: { length: number; [i: number]: { length: number; [j: number]: { transcript: string } } }; resultIndex: number }) => void) | null;
+  onresult: ((e: { results: { length: number; [i: number]: { length: number; isFinal?: boolean; [j: number]: { transcript: string } } }; resultIndex: number }) => void) | null;
   onstart: (() => void) | null;
   onend: (() => void) | null;
   onerror: ((e: { error: string }) => void) | null;
@@ -33,7 +35,9 @@ function createRecognition(): SR | null {
   const r = new Ctor();
   r.lang = 'pt-BR';
   r.continuous = true;
-  r.interimResults = false;
+  // Respostas curtas (sim/não/comida/bebida) são aceitas assim que o Chrome
+  // ouve, sem esperar ele "fechar" a frase (veja onresult).
+  r.interimResults = true;
   r.maxAlternatives = 5; // várias interpretações: ajuda muito em palavras curtas (comida/bebida)
   return r;
 }
@@ -48,6 +52,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   const [noMic, setNoMic] = useState(false);
   const [micDenied, setMicDenied] = useState(false);
   const [step, setStep] = useState<GuideStep>(initialStep);
+  const [heard, setHeard] = useState(''); // o que o microfone entendeu por último (para ver na tela)
 
   const stepRef = useRef<GuideStep>(initialStep);
   const activeRef = useRef(false);
@@ -57,6 +62,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   const startedRef = useRef(false);
   const speakingRef = useRef(false); // o app está falando agora (o microfone ouve ele)
   const listeningRef = useRef(false); // o microfone está ouvindo de verdade (o vigia usa ele)
+  const handledIdx = useRef(-1); // resposta (do microfone) que já foi tratada: não trata duas vezes
   const speakSeq = useRef(0); // cada fala tem um número: fala antiga não pode avançar o prato
 
   const clearTimer = () => {
@@ -149,6 +155,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     (res: { say: string; step: GuideStep; listen: boolean }) => {
       stepRef.current = res.step;
       setStep(res.step);
+      saveGuideStep(res.step);
       clearTimer();
       if (!activeRef.current) return;
       // avisa a tela qual prato está sendo lido (destaque para quem enxerga)
@@ -213,6 +220,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     const paused = pauseStep(cur);
     stepRef.current = paused;
     setStep(paused);
+    saveGuideStep(paused);
     onReadingItem?.(null);
     setStatus('Pausado. Fale "continuar" ou toque em Continuar.');
   }, [onReadingItem]);
@@ -268,8 +276,12 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     activeRef.current = true;
     setActive(true);
     setMicDenied(false);
-    stepRef.current = initialStep;
-    setStep(initialStep);
+    // Se a página foi recarregada no meio do cardápio, volta em pausa no
+    // mesmo ponto: o cliente fala "continuar" e segue de onde parou.
+    const restored = loadGuideStep(menuRef.current);
+    const first = restored ?? initialStep;
+    stepRef.current = first;
+    setStep(first);
     const sr = createRecognition();
     if (!sr) {
       setNoMic(true);
@@ -277,18 +289,29 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     } else {
       setNoMic(false);
       srRef.current = sr;
-      sr.onstart = () => { listeningRef.current = true; setListening(true); };
+      sr.onstart = () => { listeningRef.current = true; setListening(true); handledIdx.current = -1; };
       sr.onresult = (e) => {
-        const r = e.results[e.results.length - 1];
+        const idx = e.results.length - 1;
+        const r = e.results[idx];
         const alts: string[] = [];
         for (let i = 0; i < r.length; i++) {
           const t = r[i]?.transcript;
           if (t && t.trim()) alts.push(t);
         }
+        if (alts.length) setHeard(alts[0].trim());
+        if (handledIdx.current === idx) return; // essa fala já foi tratada
         // Enquanto o app fala, o microfone ouve a voz do próprio app:
         // só passa o que pode ser comando do cliente naquela fase.
-        const heard = pickHeard(menuRef.current, stepRef.current, alts, speakingRef.current);
-        if (heard) feedRef.current(heard);
+        const phase = stepRef.current.phase;
+        // Respostas curtas valem na hora, sem esperar o Chrome fechar a frase
+        // (era isso que exigia falar "comida" alto e mais de uma vez).
+        const quick = phase === 'waiting' || phase === 'welcome' || phase === 'choice' || phase === 'afterList' || phase === 'confirmSwitch' || phase === 'paused';
+        if (!r.isFinal && !quick) return;
+        const heardCmd = pickHeard(menuRef.current, stepRef.current, alts, speakingRef.current, !r.isFinal);
+        if (heardCmd) {
+          handledIdx.current = idx;
+          feedRef.current(heardCmd);
+        }
       };
       sr.onend = () => {
         listeningRef.current = false;
@@ -320,7 +343,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
       startWatchdog();
     }
     // Não fala nada ainda: espera o cliente dizer "Começar".
-    setStatus('Diga "Começar" para ouvir o cardápio.');
+    setStatus(restored ? 'Pausado. Fale "continuar" ou toque em Continuar.' : 'Diga "Começar" para ouvir o cardápio.');
   }, [feed, startListening, stopAll, startWatchdog]);
   startRef.current = start;
 
@@ -392,6 +415,9 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
             <p className="mt-0.5 text-sm leading-snug opacity-80" aria-live="polite">
               {status}
             </p>
+          )}
+          {heard && active && (
+            <p className="mt-0.5 text-xs leading-snug opacity-50">Ouvi: “{heard}”</p>
           )}
         </div>
       </div>
