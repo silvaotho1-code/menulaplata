@@ -21,7 +21,9 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   **"volta"** (volta um prato e fica repetindo só ele), **"para"** (fica
   repetindo o prato atual, sem ir para frente), **"repete"**, **"quero"**
   (escolheu o prato → pergunta "Posso falar Bebida?" e continua igual com
-  as bebidas). No fim de uma lista, pergunta se quer ouvir a outra. Tudo que
+  as bebidas). Nas perguntas ("Comida ou bebida?", "Posso falar o cardápio?"),
+  "Comida", "Bebida" e "Sim" valem mesmo enquanto o app ainda está falando
+  — só o eco da pergunta inteira é ignorado. No fim de uma lista, pergunta se quer ouvir a outra. Tudo que
   o app fala também tem botão grande na tela (para o cliente que enxerga
   usar): Começar, Sim, Não, Comida, Bebida, Quero esse, Pular, Voltar, Parar
   aqui, Repetir. O prato que está sendo lido aparece em destaque na tela e a

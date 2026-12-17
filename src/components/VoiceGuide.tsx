@@ -184,11 +184,21 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
         const text = r[0]?.transcript || '';
         if (!text.trim()) return;
         // Enquanto o app fala, o microfone ouve a voz do próprio app.
-        // Só aceita um comando curto e claro ("Pula", "Quero", "Sim"...);
-        // o resto é o eco da voz do app e é ignorado.
+        // Na leitura dos pratos, só aceita um comando curto e claro ("Pula",
+        // "Quero", "Sim"...); o resto é o eco da voz do app e é ignorado.
+        // Nas perguntas, "Comida", "Bebida" e "Sim" valem mesmo enquanto o
+        // app pergunta — só o eco da pergunta inteira é ignorado.
         if (speakingRef.current) {
-          const words = norm(text).split(/\s+/).filter(Boolean);
-          if (words.length > 4 || !PRIORITY_COMMANDS.some((w) => norm(text).includes(w))) return;
+          const n = norm(text);
+          const words = n.split(/\s+/).filter(Boolean);
+          if (stepRef.current.phase === 'reading') {
+            if (words.length > 4 || !PRIORITY_COMMANDS.some((w) => n.includes(w))) return;
+          } else {
+            if (n.includes('comida') && n.includes('bebida')) return; // eco de "Comida ou bebida?"
+            if (n.includes('posso falar o cardapio')) return; // eco da pergunta
+            if (n.includes('posso falar bebida')) return; // eco da pergunta
+            if (words.length > 6) return; // frase longa = eco, não comando
+          }
         }
         feed(text.trim());
       };
