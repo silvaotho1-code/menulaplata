@@ -63,7 +63,10 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
   existe) e a porta mostra "Não consegui falar com a nuvem — recarregue a
   página" em vez de oferecer Cadastrar. Ao criar a senha, o app confere
   na nuvem antes e só vale se guardar lá — sem isso a senha só existe
-  neste aparelho e a anônima pede para criar outra de novo.
+  neste aparelho e a anônima pede para criar outra de novo. A senha é
+  carregada da nuvem em todo aparelho: o app não regrava o menu na
+  abertura (isso marcava "agora" como última atualização e a nuvem
+  parecia velha, então o celular nunca carregava a senha).
   O tempo de preparo de cada item é editável no
   painel do dono (0 = pronta na hora).
 - **Painel do dono (Owner)** — editar pratos, preços e categorias, e gerar

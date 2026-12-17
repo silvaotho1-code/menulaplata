@@ -95,9 +95,17 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
       if (/\bpara\b/.test(h) && !/\bpara\s+\d+\s*pessoas\b/.test(h)) return true;
       return false;
     }
-    case 'choice':
-      if (bothFoodDrink) return false; // eco de "Comida ou bebida?"
+    case 'choice': {
+      // Eco puro: "comida ou bebida?" — bloqueia. Mas se o cliente falou
+      // junto, a palavra dele vem a mais ("comida ou bebida comida") e
+      // vale como resposta — antes, qualquer texto com as duas palavras
+      // era bloqueado e o "COMIDA, COMIDA, COMIDA" não fazia nada.
+      const words = h.split(/\s+/).filter(Boolean);
+      const count = (w: string) => words.filter((x) => x === w).length;
+      if (count('comida') > 1 || count('bebida') > 1) return cmd('comida', 'bebida');
+      if (bothFoodDrink) return false; // eco puro da pergunta
       return cmd('comida', 'bebida');
+    }
     case 'welcome':
     case 'afterList':
     case 'confirmSwitch':

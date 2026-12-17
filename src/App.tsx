@@ -44,7 +44,19 @@ export default function App() {
   const [cloudError, setCloudError] = useState(false);
   const menuRef = useRef(menu);
   menuRef.current = menu;
-  useEffect(() => saveMenu(menu), [menu]);
+  // A hora da última atualização do menu local ANTES de abrir: a nuvem só
+  // é usada se for mais nova que ela. (Guardar aqui porque o save da
+  // abertura marcaria "agora" e a nuvem pareceria velha.)
+  const localTsRef = useRef(loadMenuUpdatedAt());
+  // Não regrava o menu na abertura: ele já está no aparelho, e reescrever
+  // marcaria "agora" como última atualização — a nuvem (mais antiga) então
+  // pareceria velha e nunca seria carregada, e a senha não chegava no
+  // celular nem na anônima. Só grava quando o menu muda de verdade.
+  const firstMenuSave = useRef(true);
+  useEffect(() => {
+    if (firstMenuSave.current) { firstMenuSave.current = false; return; }
+    saveMenu(menu);
+  }, [menu]);
 
   // Ao abrir, tenta carregar o menu da nuvem (Supabase). Se vier um menu
   // válido e mais novo que o local, usa ele. O local não é apagado: se o
@@ -62,7 +74,7 @@ export default function App() {
         loadError = error;
         setCloudError(error);
         if (cloud) {
-          if (getCloudUpdatedAt() >= loadMenuUpdatedAt()) setMenu(cloud);
+          if (getCloudUpdatedAt() >= localTsRef.current) setMenu(cloud);
         }
       })
       .finally(() => {
