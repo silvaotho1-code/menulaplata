@@ -13,8 +13,11 @@ ouve os pratos falados e o dono gerencia tudo no painel do proprietário.
 - **Guia de voz (VoiceGuide)** — para o cliente cego: o QR Code abre direto
   na tela do cliente (`#/cliente`, sem tela de abertura). O app fica ouvindo;
   o cliente fala **"Começar"** e o app diz **"Seja bem-vindo ao La Plata.
-  Posso falar o cardápio?"**. "Sim" → "Comida ou bebida?" → lê os pratos um atrás do outro,
-  sem parar (nome, valor e tempo de preparo). Comandos: **"pula"** (próximo),
+  Posso falar o cardápio?"**. Só **"Sim"** vale como resposta (o app se
+  ouvia perguntando e avançava sozinho). "Sim" → "Comida ou bebida?" → lê os pratos um atrás do outro,
+  sem parar (nome, descrição/quantidade, valor e tempo de preparo — ex.:
+  "Kibe. 5 unidades. 30 reais."; com dois preços: "Para 2 pessoas, 400g,
+  135 reais. Para 4 pessoas, 650g, 175 reais."). Comandos: **"pula"** (próximo — "pular", "passa" e "passar" também valem),
   **"volta"** (volta um prato e fica repetindo só ele), **"para"** (fica
   repetindo o prato atual, sem ir para frente), **"repete"**, **"quero"**
   (escolheu o prato → pergunta "Posso falar Bebida?" e continua igual com

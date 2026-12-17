@@ -35,11 +35,20 @@ function createRecognition(): SR | null {
 
 const GAP_MS = 900; // respiro entre um prato e o próximo (a leitura não para)
 
+// Palavras que valem como comando mesmo enquanto o app está falando.
+// O microfone ouve a voz do próprio app: sem esse filtro, o app se ouvia
+// dizendo "Para 2 pessoas..." e travava no prato ("para") ou pulava sozinho.
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '');
+const PRIORITY_COMMANDS = ['pula', 'pular', 'quero', 'volta', 'repete', 'sim', 'nao', 'comecar', 'iniciar', 'me fale'];
+
 /** Guia de voz do cliente: ouve "Começar" e depois fala o cardápio sozinho. */
 export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onReadingItem?: (id: string | null) => void }) {
   const [active, setActive] = useState(false);
   const [status, setStatus] = useState('Guia de voz desligado.');
-  const [heard, setHeard] = useState('');
   const [noMic, setNoMic] = useState(false);
   const [micDenied, setMicDenied] = useState(false);
   const [step, setStep] = useState<GuideStep>(initialStep);
@@ -49,6 +58,8 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   const srRef = useRef<SR | null>(null);
   const timerRef = useRef<number | null>(null);
   const startedRef = useRef(false);
+  const speakingRef = useRef(false); // o app está falando agora (o microfone ouve ele)
+  const speakSeq = useRef(0); // cada fala tem um número: fala antiga não pode avançar o prato
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -58,7 +69,10 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   };
 
   const speak = useCallback((text: string, onDone?: () => void) => {
+    const seq = ++speakSeq.current;
+    speakingRef.current = true;
     if (!speechSupported() || !text) {
+      speakingRef.current = false;
       onDone?.();
       return;
     }
@@ -69,6 +83,9 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
       if (done) return;
       done = true;
       window.clearTimeout(safety);
+      // Fala antiga (já foi trocada por outra): não mexe em nada.
+      if (seq !== speakSeq.current) return;
+      speakingRef.current = false;
       onDone?.();
     };
     // Segurança: se a voz travar (ex.: celular bloqueando som sem toque),
@@ -107,7 +124,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
         if (res.listen) startListening();
         return;
       }
-      setStatus(`Falando: ${res.say}`);
+      setStatus('');
       speak(res.say, () => {
         if (!activeRef.current) return;
         if (res.step.phase === 'reading') {
@@ -126,7 +143,6 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
 
   const feed = useCallback(
     (text: string) => {
-      setHeard(text);
       clearTimer();
       apply(decide(menu, stepRef.current, text));
     },
@@ -166,16 +182,33 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
       sr.onresult = (e) => {
         const r = e.results[e.results.length - 1];
         const text = r[0]?.transcript || '';
-        if (text.trim()) feed(text.trim());
+        if (!text.trim()) return;
+        // Enquanto o app fala, o microfone ouve a voz do próprio app.
+        // Só aceita um comando curto e claro ("Pula", "Quero", "Sim"...);
+        // o resto é o eco da voz do app e é ignorado.
+        if (speakingRef.current) {
+          const words = norm(text).split(/\s+/).filter(Boolean);
+          if (words.length > 4 || !PRIORITY_COMMANDS.some((w) => norm(text).includes(w))) return;
+        }
+        feed(text.trim());
       };
       sr.onend = () => {
-        if (activeRef.current) startListening();
+        if (!activeRef.current) return;
+        // Espera um pouco antes de ligar de novo (o Chrome falha se for na hora).
+        window.setTimeout(() => {
+          if (activeRef.current) startListening();
+        }, 150);
       };
       sr.onerror = (e) => {
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           setMicDenied(true);
           setStatus('O microfone não foi permitido. Toque em "Permitir" no navegador e depois no microfone aqui.');
           stopAll();
+        } else if (e.error === 'no-speech' || e.error === 'network' || e.error === 'aborted') {
+          // Erro passageiro: tenta ouvir de novo em vez de ficar mudo.
+          window.setTimeout(() => {
+            if (activeRef.current) startListening();
+          }, 200);
         }
       };
       startListening();
@@ -240,10 +273,11 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
             <Volume2 size={18} style={{ color: t.accent }} />
             Guia de voz {active ? 'ligado' : 'desligado'}
           </p>
-          <p className="mt-0.5 text-sm leading-snug opacity-80" aria-live="polite">
-            {status}
-          </p>
-          {heard && active && <p className="mt-0.5 text-sm opacity-60">Você disse: “{heard}”</p>}
+          {status && (
+            <p className="mt-0.5 text-sm leading-snug opacity-80" aria-live="polite">
+              {status}
+            </p>
+          )}
         </div>
       </div>
 

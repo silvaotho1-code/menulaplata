@@ -50,15 +50,16 @@ function prepSpeech(i: Item): string {
   return `Tempo de preparo ${i.prepTime} ${i.prepTime === 1 ? 'minuto' : 'minutos'}.`;
 }
 
-/** O que o app fala de um item: nome, valor e tempo de preparo. */
+/** O que o app fala de um item: nome, descrição (quantidade), valor e tempo de preparo. */
 export function itemGuideSpeech(i: Item, c: Category): string {
+  const desc = i.desc ? (i.desc.endsWith('.') ? i.desc : i.desc + '.') : '';
   const price =
     i.price2 && c.labels
       ? `Para ${c.labels[0]}, ${priceToSpeech(i.price)}. Para ${c.labels[1]}, ${priceToSpeech(i.price2)}.`
       : i.price > 0
         ? `${priceToSpeech(i.price)}.`
         : '';
-  return [i.name + '.', price, prepSpeech(i)].filter(Boolean).join(' ');
+  return [i.name + '.', desc, price, prepSpeech(i)].filter(Boolean).join(' ');
 }
 
 const norm = (s: string) =>
@@ -147,7 +148,9 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
     }
 
     case 'welcome': {
-      if (has(h, 'sim', 'pode', 'fala', 'claro', 'quero', 'pode falar')) {
+      // Só "Sim" vale como resposta (o app se ouvia perguntando "Posso falar
+      // o cardápio?" e avançava sozinho, porque "falar" caía no "fala").
+      if (has(h, 'sim')) {
         return { say: 'Comida ou bebida?', step: { phase: 'choice', list: null, index: 0, offered: null, held: false, fails: 0 }, listen: true };
       }
       if (has(h, 'nao', 'agora nao', 'depois')) {
@@ -189,7 +192,7 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
           listen: true,
         };
       }
-      if (has(h, 'pula', 'proximo', 'proxima', 'outro')) {
+      if (has(h, 'pula', 'pular', 'proximo', 'proxima', 'passa', 'passar', 'outro')) {
         return advance(menu, { ...step, held: false });
       }
       if (has(h, 'volta', 'voltar', 'anterior')) {

@@ -71,7 +71,8 @@ function itemPrice(i: Item, c: Category) {
 
 /** Partes narradas de um prato: nome, descrição, preço (partes curtas permitem interromper). */
 export function itemParts(i: Item, c: Category): string[] {
-  return [i.name + '.', i.desc, itemPrice(i, c)].filter(Boolean) as string[];
+  const desc = i.desc ? (i.desc.endsWith('.') ? i.desc : i.desc + '.') : '';
+  return [i.name + '.', desc, itemPrice(i, c)].filter(Boolean) as string[];
 }
 
 /** Texto narrado de um prato (inclui os dois preços quando houver). */
