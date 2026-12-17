@@ -87,10 +87,13 @@ export async function loadMenuFromCloud(): Promise<Menu | null> {
       .eq('slug', MENU_SLUG)
       .abortSignal(AbortSignal.timeout(8000)) // rede morta não pode travar a abertura
       .maybeSingle();
-    if (error || !data) {
+    if (error) {
       setCloudStatus('error');
       return null;
     }
+    // Tabela vazia (primeira abertura): não é erro — o App grava o menu
+    // na nuvem logo depois (seed) e o selo vira Online.
+    if (!data) return null;
     const row = data as { data: unknown; updated_at: string };
     const m = row.data as Menu;
     if (!m || typeof m !== 'object' || !Array.isArray(m.categories)) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import MenuView from '@/components/MenuView';
 import Owner from '@/components/Owner';
 import Splash from '@/components/Splash';
@@ -31,20 +31,30 @@ export default function App() {
   const hash = useHash();
   const [menu, setMenu] = useState<Menu>(loadMenu);
   const [intro, setIntro] = useState<'splash' | 'app' | 'alt'>('splash');
+  const menuRef = useRef(menu);
+  menuRef.current = menu;
   useEffect(() => saveMenu(menu), [menu]);
 
   // Ao abrir, tenta carregar o menu da nuvem (Supabase). Se vier um menu
   // válido e mais novo que o local, usa ele. O local não é apagado: se o
   // local for mais novo (ex.: edição feita sem internet), ele fica e sobe
-  // para a nuvem no próximo save.
+  // para a nuvem no próximo save. Se a nuvem ainda não tem o cardápio
+  // (tabela vazia, primeira abertura), grava o menu atual lá — sem isso
+  // a linha nunca seria criada e o selo ficaria em "Modo local" para
+  // sempre, mesmo com tudo certo.
   useEffect(() => {
     let alive = true;
     loadMenuFromCloud()
       .then((cloud) => {
-        if (!alive || !cloud) return;
-        if (getCloudUpdatedAt() >= loadMenuUpdatedAt()) setMenu(cloud);
+        if (!alive) return;
+        if (cloud) {
+          if (getCloudUpdatedAt() >= loadMenuUpdatedAt()) setMenu(cloud);
+        }
       })
-      .finally(() => markCloudHydrated());
+      .finally(() => {
+        markCloudHydrated();
+        if (alive) saveMenu(menuRef.current);
+      });
     return () => {
       alive = false;
     };
