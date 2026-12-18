@@ -111,10 +111,6 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
     case 'reading': {
       // A fala do prato nunca tem essas palavras — qualquer uma delas é o cliente.
       if (isSkip(h) || cmd('quero', 'volta', 'repete', 'pausa', 'pausar') || isFoodStrict(h) || isDrinkStrict(h)) return true;
-      // "parar"/"para" do cliente x o eco "Para 2 pessoas" do app: o eco é
-      // sempre "para + número + pessoas" — o comando nunca tem número.
-      if (h.includes('parar')) return true;
-      if (/\bpara\b/.test(h) && !/\bpara\s+\d+\s*pessoas\b/.test(h)) return true;
       return false;
     }
     case 'choice': {
@@ -141,6 +137,28 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
     default:
       return cmd('me fale');
   }
+}
+
+const STOP_WORDS = /\b(parar|pare|para|pausa|pausar)\b/g;
+const PEOPLE = /\bpara (\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez) pessoas?\b/g;
+
+/**
+ * "Parar" dito a qualquer momento, inclusive por cima da voz do app.
+ * `spoken` é o que o app está falando: se ele mesmo diz "para", só vale um
+ * "parar"/"pare"/"pausa", ou um "para" curto e já fechado pelo Chrome.
+ */
+export function heardStop(alts: string[], spoken: string, isFinal: boolean): boolean {
+  const own = new Set(norm(spoken).match(STOP_WORDS) ?? []);
+  return alts.some((a) => {
+    const h = norm(a).trim().replace(PEOPLE, ' ');
+    const short = isFinal && h.split(/\s+/).length <= 2;
+    return (h.match(STOP_WORDS) ?? []).some((w) => short || !own.has(w));
+  });
+}
+
+/** "Fechar aplicativo MenuLaPlata" (o nome é opcional: o Chrome erra muito nele). */
+export function heardClose(alts: string[]): boolean {
+  return alts.some((a) => /\b(fechar?|feche|encerrar?|encerre)\b.*\b(aplicativo|app|menu ?la ?plata)\b/.test(norm(a)));
 }
 
 /** Pausa o guia (ex.: chegou uma ligação): guarda onde parou para o "continuar" voltar. */

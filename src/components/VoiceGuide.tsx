@@ -6,7 +6,9 @@ import {
   advance,
   decide,
   guideList,
+  heardClose,
   heardSkip,
+  heardStop,
   itemGuideSpeech,
   initialStep,
   loadGuideStep,
@@ -54,6 +56,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   const [noMic, setNoMic] = useState(false);
   const [micDenied, setMicDenied] = useState(false);
   const [step, setStep] = useState<GuideStep>(initialStep);
+  const [closed, setClosed] = useState(false); // "fechar aplicativo"
   const [heard, setHeard] = useState(''); // o que o microfone entendeu por último (para ver na tela)
 
   const stepRef = useRef<GuideStep>(initialStep);
@@ -227,6 +230,26 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
     setStatus('Pausado. Fale "continuar" ou toque em Continuar.');
   }, [onReadingItem]);
 
+  // "Fechar aplicativo": desliga voz e microfone e tenta fechar a aba. O
+  // navegador só deixa fechar em alguns casos; nos outros fica a tela de
+  // encerrado.
+  const closeApp = useCallback(() => {
+    stopAll();
+    stepRef.current = initialStep;
+    setStep(initialStep);
+    saveGuideStep(initialStep); // ao reabrir, começa do zero
+    setHeard('');
+    setClosed(true);
+    if (speechSupported()) {
+      window.setTimeout(() => window.speechSynthesis.speak(utter('Aplicativo encerrado.')), 150);
+    }
+    window.setTimeout(() => window.close(), 2000);
+  }, [stopAll]);
+  const closeRef = useRef(closeApp);
+  closeRef.current = closeApp;
+  const pauseRef = useRef(pauseGuide);
+  pauseRef.current = pauseGuide;
+
   const feed = useCallback(
     (text: string) => {
       const res = decide(menu, stepRef.current, text);
@@ -302,6 +325,12 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
           if (t && t.trim()) alts.push(t);
         }
         if (alts.length) setHeard(alts[0].trim());
+        if (!activeRef.current) return;
+        if (heardClose(alts)) {
+          handledIdx.current = idx;
+          closeRef.current();
+          return;
+        }
         if (handledIdx.current === idx) return; // essa fala já foi tratada
         // Enquanto o app fala, o microfone ouve a voz do próprio app:
         // só passa o que pode ser comando do cliente naquela fase.
@@ -309,6 +338,19 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
         // Respostas curtas valem na hora, sem esperar o Chrome fechar a frase
         // (era isso que exigia falar "comida" alto e mais de uma vez).
         const quick = phase === 'waiting' || phase === 'welcome' || phase === 'choice' || phase === 'afterList' || phase === 'confirmSwitch' || phase === 'paused';
+        if (phase === 'reading' || phase === 'welcome' || phase === 'choice' || phase === 'afterList' || phase === 'confirmSwitch') {
+          let spoken = '';
+          if (phase === 'reading' && stepRef.current.list && speakingRef.current) {
+            const cur = guideList(menuRef.current, stepRef.current.list)[stepRef.current.index];
+            if (cur) spoken = itemGuideSpeech(cur.item, cur.category);
+          }
+          if (heardStop(alts, spoken, Boolean(r.isFinal))) {
+            handledIdx.current = idx;
+            pauseRef.current();
+            sr.abort(); // escuta limpa para ouvir o "continuar"
+            return;
+          }
+        }
         if (phase === 'reading' && stepRef.current.list) {
           const it = guideList(menuRef.current, stepRef.current.list)[stepRef.current.index];
           if (it && heardSkip(alts, itemGuideSpeech(it.item, it.category))) {
@@ -402,6 +444,16 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   // Na pausa, continua mostrando o prato onde parou.
   const currentItem =
     (step.phase === 'reading' || step.phase === 'paused') && step.list ? guideList(menu, step.list)[step.index] : null;
+
+  if (closed) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 px-6 text-center" style={{ background: t.bg, color: t.text }} role="alert">
+        <p className="text-2xl font-bold">Aplicativo encerrado.</p>
+        <p className="opacity-80">O microfone está desligado. Pode fechar esta página.</p>
+        <button onClick={() => { setClosed(false); start(); }} className="rounded-full px-6 py-3 text-lg font-bold text-white" style={{ background: t.accent }}>Abrir de novo</button>
+      </div>
+    );
+  }
 
   return (
     <div

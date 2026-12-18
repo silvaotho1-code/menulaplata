@@ -90,6 +90,12 @@ Os dados ficam salvos no aparelho (localStorage). Com o Supabase ligado
 e o cliente vê atualizado no celular, e o QR Code passa a ser só o endereço
 do site.
 
+### Parar e fechar por voz
+
+- "Parar" pausa a qualquer momento; "continuar" retoma de onde parou.
+- "Fechar aplicativo MenuLaPlata" desliga a voz e o microfone e mostra a tela
+  de encerrado (o navegador nem sempre deixa o site fechar a própria aba).
+
 ## Supabase (menu na nuvem — recomendado)
 
 1. Crie um projeto no Supabase (grátis).
