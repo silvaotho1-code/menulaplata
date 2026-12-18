@@ -15,7 +15,7 @@ import { labelToSpeech, priceToSpeech } from './speech';
 // VoiceGuide.tsx liga o microfone e a voz a ele.
 
 export type GuideList = 'food' | 'drink';
-export type GuidePhase = 'waiting' | 'welcome' | 'choice' | 'reading' | 'afterList' | 'idle' | 'paused' | 'confirmSwitch';
+export type GuidePhase = 'waiting' | 'welcome' | 'choice' | 'reading' | 'afterList' | 'idle' | 'paused' | 'confirmSwitch' | 'askWhich' | 'offer';
 
 export interface GuideStep {
   phase: GuidePhase;
@@ -25,6 +25,8 @@ export interface GuideStep {
   held: boolean; // travado num prato: fica repetindo só ele ("para" / "volta")
   fails: number; // vezes seguidas sem entender
   prevPhase?: GuidePhase; // fase de antes da pausa (para o "continuar" voltar a ela)
+  choices?: string[]; // pedido pelo nome: itens possíveis (askWhich) ou o item oferecido (offer)
+  back?: { list: GuideList; index: number } | null; // onde a lista estava antes do pedido
 }
 
 export const initialStep: GuideStep = { phase: 'waiting', list: null, index: 0, offered: null, held: false, fails: 0 };
@@ -131,6 +133,10 @@ export function shouldFeed(heardRaw: string, speaking: boolean, phase: GuidePhas
       return cmd('sim', 'nao');
     case 'waiting':
       return cmd('comecar', 'iniciar');
+    case 'askWhich':
+      return false; // a pergunta cita os nomes: só vale a resposta depois dela
+    case 'offer':
+      return /\b(sim|nao|quero)\b/.test(h);
     case 'paused':
       return cmd('continu', 'segue', 'seguir', 'retoma', 'retomar', 'prosseguir', 'comecar', 'comeca');
     case 'idle':
@@ -163,7 +169,7 @@ export function heardClose(alts: string[]): boolean {
 
 /** Pausa o guia (ex.: chegou uma ligação): guarda onde parou para o "continuar" voltar. */
 export function pauseStep(step: GuideStep): GuideStep {
-  if (step.phase !== 'reading' && step.phase !== 'choice' && step.phase !== 'welcome' && step.phase !== 'afterList' && step.phase !== 'confirmSwitch') {
+  if (step.phase !== 'reading' && step.phase !== 'choice' && step.phase !== 'welcome' && step.phase !== 'afterList' && step.phase !== 'confirmSwitch' && step.phase !== 'askWhich' && step.phase !== 'offer') {
     return step;
   }
   return { ...step, phase: 'paused', prevPhase: step.phase, fails: 0 };
@@ -251,6 +257,8 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
   if (step.phase !== 'waiting' && has(h, 'me fale o cardapio', 'fale o cardapio', 'ler o cardapio', 'le o cardapio')) {
     return { say: 'Comida ou bebida?', step: { phase: 'choice', list: null, index: 0, offered: null, held: false, fails: 0 }, listen: true };
   }
+
+  if (step.phase === 'askWhich' || step.phase === 'offer') return decideOrder(menu, step, h);
 
   switch (step.phase) {
     case 'waiting': {
@@ -398,6 +406,11 @@ export function decide(menu: Menu, step: GuideStep, heardRaw: string): DecideRes
       // Ligação atendida no meio do cardápio: "continuar" volta de onde parou.
       if (has(h, 'continu', 'segue', 'seguir', 'retoma', 'retomar', 'prosseguir', 'comecar', 'comeca')) {
         const prev = step.prevPhase;
+        if ((prev === 'askWhich' || prev === 'offer') && step.choices) {
+          const found = allItems(menu).filter((x) => step.choices!.includes(x.item.id));
+          if (found.length) return present(found, step.back ?? null);
+          return resumeBack(menu, step.back ?? null);
+        }
         if (prev === 'reading') return resumeReading(menu, step);
         if (prev === 'choice') {
           return { say: 'Comida ou bebida?', step: { phase: 'choice', list: null, index: 0, offered: null, held: false, fails: 0 }, listen: true };
@@ -445,7 +458,7 @@ export function pickHeard(menu: Menu, step: GuideStep, alts: string[], speaking:
 
 const STEP_KEY = 'cardapio-guide-step';
 const STEP_TTL_MS = 30 * 60 * 1000; // depois de 30 min, começa do zero (outro cliente)
-const RESUMABLE: GuidePhase[] = ['reading', 'choice', 'welcome', 'afterList', 'confirmSwitch', 'paused'];
+const RESUMABLE: GuidePhase[] = ['reading', 'choice', 'welcome', 'afterList', 'confirmSwitch', 'paused', 'askWhich', 'offer'];
 
 /** Guarda o passo (só até fechar a aba). Fases de início/fim apagam o registro. */
 export function saveGuideStep(step: GuideStep): void {
@@ -469,4 +482,126 @@ export function loadGuideStep(menu: Menu): GuideStep | null {
   } catch {
     return null;
   }
+}
+
+/* ---------- Pedido pelo nome: "Parmegiana", "Suco de laranja"... ---------- */
+
+type Found = GuideItem & { list: GuideList };
+
+const allItems = (menu: Menu): Found[] =>
+  (['food', 'drink'] as GuideList[]).flatMap((list) => guideList(menu, list).map((x) => ({ ...x, list })));
+
+// Palavras que sozinhas não são pedido de um item.
+const NOT_A_NAME = new Set(
+  ('de da do das dos com sem e a o as os em no na ao um uma dois duas para por que quero esse essa pode sim nao ' +
+    'comida comidas bebida bebidas prato pratos drink drinks suco sucos cardapio menu pessoas porcao unidades ' +
+    'valor minutos pronta hora parar pare pausa pula pular proximo volta voltar repete continuar fechar aplicativo').split(' '),
+);
+// Ajudam a escolher entre parecidos, mas não bastam para pedir.
+const ONLY_HELPS = new Set(['completa', 'completo', 'simples', 'grande', 'pequena', 'pequeno', 'especial']);
+
+// "parmeggiana" = "parmegiana", "camarões" = "camarao"
+const wordsOf = (s: string) =>
+  norm(s)
+    .split(/[^a-z]+/)
+    .map((w) => w.replace(/oes$/, 'ao').replace(/(.)\1/g, '$1').replace(/(?<=..)s$/, ''))
+    .filter((w) => w.length >= 3);
+const SKIP_WORDS = new Set(wordsOf([...NOT_A_NAME].join(' ')));
+const HELP_WORDS = new Set(wordsOf([...ONLY_HELPS].join(' ')));
+
+/** Iguais, ou uma letra de diferença em palavras longas (o Chrome erra nomes). */
+function same(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length < 6 || b.length < 6 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const cut = (s: string, n: number) => s.slice(i + n);
+  return cut(a, 1) === cut(b, 1) || cut(a, 1) === cut(b, 0) || cut(a, 0) === cut(b, 1);
+}
+
+/**
+ * Itens que combinam com o que foi dito. `own` são as palavras que o próprio
+ * app acabou de falar (eco): não contam como pedido.
+ */
+export function matchItems(menu: Menu, heardRaw: string, own = '', pool?: string[]): Found[] {
+  const echo = wordsOf(own);
+  const all = wordsOf(heardRaw).filter((w) => !echo.some((e) => same(e, w)));
+  const said = all.filter((w) => !SKIP_WORDS.has(w));
+  if (!said.length && !pool) return [];
+  const scored = allItems(menu)
+    .filter((x) => !pool || pool.includes(x.item.id))
+    .map((x) => {
+      const name = wordsOf(x.item.name).filter((w) => !SKIP_WORDS.has(w));
+      const cat = wordsOf(x.category.name);
+      const hits = name.filter((w) => said.some((s) => same(w, s)));
+      const strong = hits.some((w) => !HELP_WORDS.has(w));
+      const full = norm(x.item.name) === norm(heardRaw).trim() ? 1 : 0; // nome exato ganha
+      const score = hits.length * 10 + (all.some((s) => cat.some((c) => same(c, s))) ? 5 : 0) + full;
+      return { x, ok: pool ? hits.length > 0 || score >= 5 : strong, score };
+    })
+    .filter((r) => r.ok);
+  const best = Math.max(0, ...scored.map((r) => r.score));
+  return scored.filter((r) => r.score === best).map((r) => r.x);
+}
+
+/** Um item: lê e pergunta "Quer esse?". Vários: pergunta qual. */
+function present(found: Found[], back: GuideStep['back']): DecideResult {
+  const base = { index: 0, offered: null, held: false, fails: 0, back };
+  const choices = found.map((f) => f.item.id);
+  if (found.length === 1) {
+    const f = found[0];
+    return { say: `${itemGuideSpeech(f.item, f.category)} Quer esse?`, step: { ...base, phase: 'offer', list: f.list, choices }, listen: true };
+  }
+  const names = found.map((f) =>
+    found.filter((o) => norm(o.item.name) === norm(f.item.name)).length > 1 ? `${f.item.name} em ${f.category.name}` : f.item.name,
+  );
+  const say = found.length > 8
+    ? 'Temos várias opções. Diga o nome completo.'
+    : `Temos ${names.slice(0, -1).join(', ')} ou ${names[names.length - 1]}. Qual?`;
+  return { say, step: { ...base, phase: 'askWhich', list: found[0].list, choices }, listen: true };
+}
+
+/** O cliente falou o nome de um item? Devolve o que fazer, ou null. */
+export function orderByName(menu: Menu, step: GuideStep, alts: string[], own: string): DecideResult | null {
+  if (!['welcome', 'choice', 'reading', 'afterList', 'offer'].includes(step.phase)) return null;
+  for (const a of alts) {
+    const found = matchItems(menu, a, own);
+    if (!found.length) continue;
+    const back = step.phase === 'reading' && step.list ? { list: step.list, index: step.index } : step.back ?? null;
+    return present(found, back);
+  }
+  return null;
+}
+
+function resumeBack(menu: Menu, back: GuideStep['back']): DecideResult {
+  if (back && guideList(menu, back.list)[back.index]) {
+    return resumeReading(menu, { ...initialStep, phase: 'reading', list: back.list, index: back.index });
+  }
+  return { say: 'Comida ou bebida?', step: { ...initialStep, phase: 'choice' }, listen: true };
+}
+
+/** Respostas depois de um pedido pelo nome (askWhich e offer). `h` já sem acentos. */
+function decideOrder(menu: Menu, step: GuideStep, h: string): DecideResult {
+  const back = step.back ?? null;
+  if (step.phase === 'askWhich') {
+    const found = matchItems(menu, h, '', step.choices);
+    if (found.length && found.length < (step.choices?.length ?? 0)) return present(found, back);
+    const other = matchItems(menu, h);
+    if (other.length && !other.some((f) => step.choices?.includes(f.item.id))) return present(other, back);
+  } else {
+    const chosen = allItems(menu).find((x) => x.item.id === step.choices?.[0]);
+    if (/\b(nao|obrigado)\b/.test(h)) return resumeBack(menu, back);
+    if (chosen && /\b(sim|quero|pode|claro)\b/.test(h)) {
+      if (chosen.list === 'food') {
+        return {
+          say: `Anotado, ${chosen.item.name}. Posso falar Bebida?`,
+          step: { ...initialStep, phase: 'afterList', list: 'food', offered: 'drink' },
+          listen: true,
+        };
+      }
+      return { say: `Anotado, ${chosen.item.name}. ${GOODBYE_TEXT}`, step: { ...initialStep, phase: 'idle' }, listen: true };
+    }
+  }
+  if (/\b(nao|volta|voltar|nenhum|nenhuma)\b/.test(h)) return resumeBack(menu, back);
+  return { say: '', step, listen: true };
 }

@@ -12,6 +12,7 @@ import {
   itemGuideSpeech,
   initialStep,
   loadGuideStep,
+  orderByName,
   pauseStep,
   pickHeard,
   saveGuideStep,
@@ -69,6 +70,8 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   const listeningRef = useRef(false); // o microfone está ouvindo de verdade (o vigia usa ele)
   const handledIdx = useRef(-1); // resposta (do microfone) que já foi tratada: não trata duas vezes
   const speakSeq = useRef(0); // cada fala tem um número: fala antiga não pode avançar o prato
+  const recentRef = useRef<string[]>([]); // últimas falas do app (para não confundir o eco com pedido)
+  const orderTimer = useRef<number | null>(null); // espera o cliente terminar de falar o nome
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -86,6 +89,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
       return;
     }
     window.speechSynthesis.cancel();
+    recentRef.current = [...recentRef.current.slice(-1), text];
     const u = utter(text);
     let done = false;
     const finish = () => {
@@ -185,6 +189,7 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
             apply(advance(menu, stepRef.current));
           }, GAP_MS);
         }
+        if (res.step.phase === 'askWhich' || res.step.phase === 'offer') srRef.current?.abort();
         if (res.listen) startListening();
       });
     },
@@ -249,6 +254,8 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   closeRef.current = closeApp;
   const pauseRef = useRef(pauseGuide);
   pauseRef.current = pauseGuide;
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
 
   const feed = useCallback(
     (text: string) => {
@@ -332,13 +339,17 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
           return;
         }
         if (handledIdx.current === idx) return; // essa fala já foi tratada
+        if (orderTimer.current !== null) {
+          window.clearTimeout(orderTimer.current);
+          orderTimer.current = null;
+        }
         // Enquanto o app fala, o microfone ouve a voz do próprio app:
         // só passa o que pode ser comando do cliente naquela fase.
         const phase = stepRef.current.phase;
         // Respostas curtas valem na hora, sem esperar o Chrome fechar a frase
         // (era isso que exigia falar "comida" alto e mais de uma vez).
-        const quick = phase === 'waiting' || phase === 'welcome' || phase === 'choice' || phase === 'afterList' || phase === 'confirmSwitch' || phase === 'paused';
-        if (phase === 'reading' || phase === 'welcome' || phase === 'choice' || phase === 'afterList' || phase === 'confirmSwitch') {
+        const quick = phase === 'askWhich' || phase === 'offer' || phase === 'waiting' || phase === 'welcome' || phase === 'choice' || phase === 'afterList' || phase === 'confirmSwitch' || phase === 'paused';
+        if (phase === 'reading' || phase === 'welcome' || phase === 'choice' || phase === 'afterList' || phase === 'confirmSwitch' || phase === 'askWhich' || phase === 'offer') {
           let spoken = '';
           if (phase === 'reading' && stepRef.current.list && speakingRef.current) {
             const cur = guideList(menuRef.current, stepRef.current.list)[stepRef.current.index];
@@ -362,11 +373,29 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
             return;
           }
         }
+        // Pedido pelo nome ("parmegiana"): espera um instante, para pegar o
+        // nome inteiro ("parmegiana simples de frango").
+        const own = speakingRef.current || phase === 'reading' ? recentRef.current.join(' ') : '';
+        if (orderByName(menuRef.current, stepRef.current, alts, own)) {
+          const go = () => {
+            orderTimer.current = null;
+            const res = orderByName(menuRef.current, stepRef.current, alts, own);
+            if (!res || !activeRef.current) return;
+            handledIdx.current = idx;
+            clearTimer();
+            applyRef.current(res);
+            sr.abort();
+          };
+          if (r.isFinal) go();
+          else orderTimer.current = window.setTimeout(go, 900);
+          return;
+        }
         if (!r.isFinal && !quick) return;
         const heardCmd = pickHeard(menuRef.current, stepRef.current, alts, speakingRef.current, !r.isFinal);
         if (heardCmd) {
           handledIdx.current = idx;
           feedRef.current(heardCmd);
+          sr.abort();
         }
       };
       sr.onend = () => {
@@ -443,7 +472,9 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
   // Prato que está sendo lido agora (para mostrar em letras grandes).
   // Na pausa, continua mostrando o prato onde parou.
   const currentItem =
-    (step.phase === 'reading' || step.phase === 'paused') && step.list ? guideList(menu, step.list)[step.index] : null;
+    step.phase === 'offer'
+      ? [...guideList(menu, 'food'), ...guideList(menu, 'drink')].find((x) => x.item.id === step.choices?.[0]) ?? null
+      : (step.phase === 'reading' || step.phase === 'paused') && step.list ? guideList(menu, step.list)[step.index] : null;
 
   if (closed) {
     return (
@@ -520,7 +551,14 @@ export default function VoiceGuide({ menu, onReadingItem }: { menu: Menu; onRead
               <button onClick={() => tap('repete')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Repetir</button>
             </>
           )}
-          {(step.phase === 'afterList' || step.phase === 'confirmSwitch') && (
+          {step.phase === 'askWhich' &&
+            [...guideList(menu, 'food'), ...guideList(menu, 'drink')]
+              .filter((x) => step.choices?.includes(x.item.id))
+              .slice(0, 8)
+              .map((x) => (
+                <button key={x.item.id} onClick={() => tap(`${x.item.name} ${x.category.name}`)} className="rounded-full border px-4 py-2 text-sm font-bold" style={{ borderColor: t.accent, color: t.text }}>{x.item.name}</button>
+              ))}
+          {(step.phase === 'afterList' || step.phase === 'confirmSwitch' || step.phase === 'offer') && (
             <>
               <button onClick={() => tap('sim')} className="rounded-full px-5 py-3 text-base font-bold text-white" style={{ background: t.accent }}>Sim</button>
               <button onClick={() => tap('não')} className="rounded-full border px-5 py-3 text-base font-bold" style={{ borderColor: t.accent, color: t.text }}>Não</button>

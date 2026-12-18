@@ -90,6 +90,12 @@ Os dados ficam salvos no aparelho (localStorage). Com o Supabase ligado
 e o cliente vê atualizado no celular, e o QR Code passa a ser só o endereço
 do site.
 
+### Pedir pelo nome
+
+- O cliente pode falar o nome ("Parmegiana", "Suco de laranja") a qualquer momento
+  da leitura. Se houver mais de um, o app pergunta qual; depois lê o item e
+  pergunta "Quer esse?" ("Não" volta para a lista).
+
 ### Parar e fechar por voz
 
 - "Parar" pausa a qualquer momento; "continuar" retoma de onde parou.
